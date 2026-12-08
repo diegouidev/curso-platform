@@ -57,6 +57,35 @@ export async function openLesson(page: Page, seed: Seed, title: string): Promise
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
 
-export function player(page: Page): Locator {
+/** The app's own player (a <video> fed by the API). */
+export function nativeVideo(page: Page): Locator {
+  return page.locator('video[aria-label^="Vídeo:"]');
+}
+
+/** The official Drive embed (formats browsers don't play, or the fallback). */
+export function driveEmbed(page: Page): Locator {
   return page.locator('iframe[title^="Vídeo:"]');
+}
+
+/** The player box (data-player="native" | "drive", data-fullscreen, data-shape). */
+export function playerBox(page: Page): Locator {
+  return page.locator("[data-player]");
+}
+
+/** Waits for the app's player to know the video (metadata loaded, start position applied). */
+export async function videoReady(page: Page): Promise<void> {
+  await expect
+    .poll(() => nativeVideo(page).evaluate((video: HTMLVideoElement) => video.readyState))
+    .toBeGreaterThanOrEqual(1);
+}
+
+export async function videoTime(page: Page): Promise<number> {
+  return nativeVideo(page).evaluate((video: HTMLVideoElement) => video.currentTime);
+}
+
+/** Jumps the app's player to `seconds` (as dragging the progress bar would). */
+export async function seekVideo(page: Page, seconds: number): Promise<void> {
+  await nativeVideo(page).evaluate((video: HTMLVideoElement, to) => {
+    video.currentTime = to;
+  }, seconds);
 }

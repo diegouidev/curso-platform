@@ -1,6 +1,6 @@
 import { devices } from "@playwright/test";
 
-import { expect, lessonUrl, test } from "./fixtures";
+import { expect, lessonUrl, nativeVideo, playerBox, test, videoReady, videoTime } from "./fixtures";
 
 const noHorizontalScroll = () =>
   document.documentElement.scrollWidth <= document.documentElement.clientWidth;
@@ -53,9 +53,24 @@ test("no celular a lista de aulas vira gaveta e nada transborda", async ({ page,
   await expect(drawer).toBeHidden();
 });
 
-test("no celular o player deixa espaço para os controles do Drive", async ({ page, seed }) => {
+test("no celular o player da plataforma é 16:9 com botões grandes", async ({ page, seed }) => {
   const s = await seed();
   await page.goto(lessonUrl(s, "01 - Introdução"));
+  const box = playerBox(page);
+  await expect(box).toHaveAttribute("data-player", "native");
+
+  const { width, height } = (await box.boundingBox())!;
+  expect(Math.abs(height - width * 0.5625)).toBeLessThan(2);
+  for (const name of [/^Velocidade/, "Tela cheia"]) {
+    const button = page.getByRole("button", { name });
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await expect(page.getByText("Formato do player")).toBeHidden(); // only for the Drive embed
+});
+
+test("no celular o player do Drive deixa espaço para os controles dele", async ({ page, seed }) => {
+  const s = await seed();
+  await page.goto(lessonUrl(s, "Aula 2")); // .mkv: the Drive embed
   const box = page.locator('[data-fullscreen="off"]');
   await expect(box).toBeVisible();
 
@@ -74,7 +89,7 @@ test("tela cheia sem Fullscreen API (iPhone) expande o player sem recarregar o v
     Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => false });
   });
   const s = await seed();
-  await page.goto(lessonUrl(s, "01 - Introdução"));
+  await page.goto(lessonUrl(s, "Aula 2")); // the Drive embed (an iframe)
   const video = page.locator('iframe[title^="Vídeo:"]');
   await expect(video).toBeVisible();
   await video.evaluate((frame) => frame.setAttribute("data-same-element", "yes"));
@@ -124,9 +139,47 @@ test.describe("iPhone (todo navegador no iOS é WebKit)", () => {
   const iphone = devices["iPhone 8 Plus"];
   test.use({ userAgent: iphone.userAgent, viewport: iphone.viewport });
 
-  test("o player começa em 16:9 e o formato escolhido fica salvo", async ({ page, seed }) => {
+  test("o player da plataforma usa a tela cheia do iOS e o toque duplo pula 10 s", async ({
+    page,
+    seed,
+  }) => {
+    // iPhone Safari: no element fullscreen, but the video's own (iOS player).
+    await page.addInitScript(() => {
+      Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => false });
+      Object.defineProperty(HTMLVideoElement.prototype, "webkitEnterFullscreen", {
+        value() {
+          (window as unknown as { iosFullscreen: boolean }).iosFullscreen = true;
+        },
+      });
+    });
     const s = await seed();
     await page.goto(lessonUrl(s, "01 - Introdução"));
+    await videoReady(page);
+
+    await page.getByRole("button", { name: "Tela cheia" }).click();
+    expect(
+      await page.evaluate(() => (window as unknown as { iosFullscreen?: boolean }).iosFullscreen),
+    ).toBe(true);
+    await expect(playerBox(page)).toHaveAttribute("data-fullscreen", "off");
+
+    const rect = (await nativeVideo(page).boundingBox())!;
+    const y = rect.y + rect.height * 0.4;
+    const right = rect.x + rect.width * 0.85;
+    await page.touchscreen.tap(right, y);
+    await page.touchscreen.tap(right, y);
+    await expect.poll(() => videoTime(page)).toBeCloseTo(10, 0);
+    const left = rect.x + rect.width * 0.15;
+    await page.touchscreen.tap(left, y);
+    await page.touchscreen.tap(left, y);
+    await expect.poll(() => videoTime(page)).toBeCloseTo(0, 0);
+  });
+
+  test("o player do Drive começa em 16:9 e o formato escolhido fica salvo", async ({
+    page,
+    seed,
+  }) => {
+    const s = await seed();
+    await page.goto(lessonUrl(s, "Aula 2")); // .mkv: the Drive embed
     const box = page.locator('[data-fullscreen="off"]');
     // On iOS the Drive <video> fills the iframe: a plain 16:9 box, no extra band.
     await expect(box).toHaveAttribute("data-shape", "wide");

@@ -1,6 +1,17 @@
-import { expect, lessonUrl, openLesson, player, test } from "./fixtures";
+import {
+  driveEmbed,
+  expect,
+  lessonUrl,
+  nativeVideo,
+  openLesson,
+  playerBox,
+  seekVideo,
+  test,
+  videoReady,
+  videoTime,
+} from "./fixtures";
 
-test("abre a aula pela página do curso, com o embed oficial do Drive", async ({ page, seed }) => {
+test("abre a aula pela página do curso, no player da plataforma", async ({ page, seed }) => {
   const s = await seed();
 
   await page.goto(`/courses/${s.course_id}`);
@@ -8,18 +19,182 @@ test("abre a aula pela página do curso, com o embed oficial do Drive", async ({
   await page.getByRole("link", { name: /01 - Introdução/ }).click();
 
   await expect(page).toHaveURL(lessonUrl(s, "01 - Introdução"));
-  await expect(player(page)).toHaveAttribute(
-    "src",
-    "https://drive.google.com/file/d/e2e-m1-intro-video/preview",
-  );
+  const id = s.lessons["01 - Introdução"];
+  await expect(nativeVideo(page)).toHaveAttribute("src", `/api/lessons/${id}/video`);
+  await videoReady(page);
+  expect(await nativeVideo(page).evaluate((video: HTMLVideoElement) => video.duration)).toBe(30);
+  await expect(driveEmbed(page)).toHaveCount(0);
   await expect(page.getByText("Aula 2 de 8")).toBeVisible();
   // The lesson list sits next to the video, never on top of it.
   const overlap = await page.evaluate(() => {
     const aside = document.querySelector("aside")!.getBoundingClientRect();
-    const video = document.querySelector('iframe[title^="Vídeo:"]')!.getBoundingClientRect();
+    const video = document.querySelector("[data-player]")!.getBoundingClientRect();
     return video.right > aside.left;
   });
   expect(overlap).toBe(false);
+});
+
+test("formato que o navegador não toca (.mkv) usa o embed oficial do Drive", async ({
+  page,
+  seed,
+}) => {
+  const s = await seed();
+  await openLesson(page, s, "Aula 2");
+
+  await expect(driveEmbed(page)).toHaveAttribute(
+    "src",
+    "https://drive.google.com/file/d/e2e-m2-aula2-video/preview",
+  );
+  await expect(nativeVideo(page)).toHaveCount(0);
+  await expect(playerBox(page)).toHaveAttribute("data-player", "drive");
+  // Not a fallback: nothing to retry.
+  await expect(page.getByText(/não abriu no player da plataforma/)).toBeHidden();
+});
+
+test("vídeo que não abre no player da plataforma cai no Drive", async ({ page, seed }) => {
+  const s = await seed();
+  await openLesson(page, s, "Extras - Bônus"); // undecodable bytes in the fake Drive
+
+  await expect(driveEmbed(page)).toBeVisible();
+  await expect(page.getByText(/O vídeo não abriu no player da plataforma/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Tentar de novo" }).click();
+  // It fails again: back to the Drive embed.
+  await expect(driveEmbed(page)).toBeVisible();
+  await expect(page.getByText(/O vídeo não abriu no player da plataforma/)).toBeVisible();
+});
+
+test("dá para trocar para o player do Drive e voltar", async ({ page, seed }) => {
+  const s = await seed();
+  await openLesson(page, s, "01 - Introdução");
+  await videoReady(page);
+
+  await page.getByRole("button", { name: "Usar o player do Drive" }).click();
+  await expect(driveEmbed(page)).toBeVisible();
+  await expect(page.getByText("Você está no player do Drive.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Voltar ao player da plataforma" }).click();
+  await expect(nativeVideo(page)).toBeVisible();
+  await videoReady(page);
+});
+
+test("atalhos do vídeo e velocidade lembrada", async ({ page, seed }) => {
+  const s = await seed();
+  await openLesson(page, s, "01 - Introdução");
+  await videoReady(page);
+  const paused = () => nativeVideo(page).evaluate((video: HTMLVideoElement) => video.paused);
+
+  await page.keyboard.press("k");
+  await expect.poll(paused).toBe(false);
+  await page.keyboard.press("k");
+  await expect.poll(paused).toBe(true);
+
+  await seekVideo(page, 5);
+  await page.keyboard.press("l");
+  await expect.poll(() => videoTime(page)).toBeCloseTo(15, 0);
+  await page.keyboard.press("j");
+  await expect.poll(() => videoTime(page)).toBeCloseTo(5, 0);
+
+  const speed = page.getByRole("button", { name: /^Velocidade/ });
+  await expect(speed).toHaveText("1x");
+  await speed.click();
+  await expect(speed).toHaveText("1,25x");
+  await page.keyboard.press(">");
+  await expect(speed).toHaveText("1,5x");
+  const rate = () => nativeVideo(page).evaluate((video: HTMLVideoElement) => video.playbackRate);
+  expect(await rate()).toBe(1.5);
+
+  // Remembered on this device, in every lesson.
+  await page.keyboard.press("n");
+  await expect(page.getByRole("heading", { level: 1, name: "02 - Variáveis" })).toBeVisible();
+  await videoReady(page);
+  await expect(page.getByRole("button", { name: /^Velocidade/ })).toHaveText("1,5x");
+  expect(await rate()).toBe(1.5);
+});
+
+test("retoma de onde parou, com opção de recomeçar", async ({ page, seed }) => {
+  const s = await seed();
+  await openLesson(page, s, "01 - Introdução");
+  await videoReady(page);
+
+  await seekVideo(page, 12);
+  // Pausing sends the position right away.
+  const saved = page.waitForResponse(
+    (r) => r.url().includes("/heartbeat") && r.request().postDataJSON()?.position === 12,
+  );
+  await page.keyboard.press("k");
+  await page.keyboard.press("k");
+  await saved;
+
+  await page.reload();
+  await videoReady(page);
+  await expect(page.getByText("Retomado de 0:12")).toBeVisible();
+  expect(await videoTime(page)).toBeCloseTo(12, 0);
+
+  await page.getByRole("button", { name: "Recomeçar" }).click();
+  expect(await videoTime(page)).toBe(0);
+  await expect(page.getByText(/Retomado de/)).toBeHidden();
+});
+
+test("no fim do vídeo conta 5 s, conclui a aula e toca a próxima", async ({ page, seed }) => {
+  const s = await seed();
+  await openLesson(page, s, "01 - Introdução");
+  await videoReady(page);
+
+  await seekVideo(page, 29);
+  await page.keyboard.press("k");
+  const end = page.getByRole("region", { name: "Fim da aula" });
+  await expect(end.getByText(/Próxima aula em \d s/)).toBeVisible();
+  await expect(end.getByText("02 - Variáveis")).toBeVisible();
+  await expect(end.getByText("Esta aula será marcada como concluída.")).toBeVisible();
+
+  // The countdown runs out on its own.
+  await expect(page).toHaveURL(lessonUrl(s, "02 - Variáveis"), { timeout: 10_000 });
+  await expect(page.getByText("Aula concluída: 01 - Introdução")).toBeVisible();
+  const outline = page.getByRole("navigation", { name: "Aulas do curso" });
+  await expect(outline.getByRole("link", { name: /Concluída: 01 - Introdução/ })).toBeVisible();
+  // The next video plays by itself; "?autoplay=1" is gone from the address.
+  await videoReady(page);
+  await expect
+    .poll(() => nativeVideo(page).evaluate((video: HTMLVideoElement) => video.paused))
+    .toBe(false);
+});
+
+test("no fim do vídeo dá para cancelar a contagem", async ({ page, seed }) => {
+  const s = await seed();
+  await openLesson(page, s, "01 - Introdução");
+  await videoReady(page);
+
+  await seekVideo(page, 29);
+  await page.keyboard.press("k");
+  const end = page.getByRole("region", { name: "Fim da aula" });
+  await end.getByRole("button", { name: "Cancelar" }).click();
+
+  await expect(end.getByRole("button", { name: "Concluir e continuar" })).toBeFocused();
+  await page.waitForTimeout(6_000);
+  await expect(page).toHaveURL(lessonUrl(s, "01 - Introdução"));
+
+  await end.getByRole("button", { name: "Assistir de novo" }).click();
+  await expect(end).toBeHidden();
+  expect(await videoTime(page)).toBeLessThan(2);
+});
+
+test("com a preferência desligada o fim do vídeo só mostra os botões", async ({ page, seed }) => {
+  const s = await seed();
+  await page.goto("/settings");
+  await page.getByRole("switch", { name: "Ao terminar o vídeo, seguir para a próxima aula" }).click();
+  await expect(page.getByText("Preferência salva.")).toBeVisible();
+
+  await openLesson(page, s, "01 - Introdução");
+  await videoReady(page);
+  await seekVideo(page, 29);
+  await page.keyboard.press("k");
+
+  const end = page.getByRole("region", { name: "Fim da aula" });
+  await expect(end.getByRole("button", { name: "Concluir e continuar" })).toBeVisible();
+  await expect(end.getByText(/Próxima aula em/)).toBeHidden();
+  await end.getByRole("button", { name: "Fechar" }).click();
+  await expect(end).toBeHidden();
 });
 
 test("conclui com M, desfaz e navega com N e P", async ({ page, seed }) => {
@@ -117,7 +292,7 @@ test("continuar de onde parei no dashboard", async ({ page, seed }) => {
 test("F alterna a tela cheia do player e o botão faz o mesmo", async ({ page, seed }) => {
   const s = await seed();
   await openLesson(page, s, "01 - Introdução");
-  const box = player(page).locator("..");
+  const box = playerBox(page);
   await expect(box).toHaveAttribute("data-fullscreen", "off");
 
   await page.keyboard.press("f");

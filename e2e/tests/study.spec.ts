@@ -1,4 +1,12 @@
-import { expect, lessonUrl, openLesson, test } from "./fixtures";
+import {
+  expect,
+  lessonUrl,
+  openLesson,
+  seekVideo,
+  test,
+  videoReady,
+  videoTime,
+} from "./fixtures";
 
 test("marca aulas e encontra em Marcadas", async ({ page, seed }) => {
   const s = await seed();
@@ -50,32 +58,58 @@ test("pergunta na anotação vira cartão de revisão", async ({ page, seed }) =
   await expect(page.getByRole("heading", { name: "Nada para revisar hoje" })).toBeVisible();
 });
 
-test("minutagem na anotação abre o Drive no ponto e aparece no caderno", async ({
+test("minutagem usa o tempo do vídeo, pula no player e abre do caderno", async ({
   page,
   seed,
 }) => {
   const s = await seed();
   await openLesson(page, s, "01 - Introdução");
+  await videoReady(page);
+  await seekVideo(page, 12);
+
+  const note = page.getByRole("textbox", { name: "Minhas anotações" });
+  await note.click();
+  await page.getByRole("button", { name: "Minutagem" }).click();
+  await page.keyboard.type("explica variáveis");
+  await expect(note).toHaveValue("[0:12] explica variáveis");
+  await expect(page.getByText(/Salvo às/)).toBeVisible();
+
+  await seekVideo(page, 0);
+  await page.getByRole("tab", { name: "Visualizar" }).click();
+  const stamp = page.getByRole("link", { name: "0:12" });
+  await expect(stamp).toHaveAttribute("title", "Ir para este ponto do vídeo");
+  await stamp.click();
+  await expect.poll(() => videoTime(page)).toBeGreaterThanOrEqual(12);
+  expect(page.context().pages()).toHaveLength(1); // jumped in place: no Drive tab
+
+  await page.goto(`/courses/${s.course_id}/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Caderno de anotações" })).toBeVisible();
+  await expect(page.getByText("explica variáveis")).toBeVisible();
+  const link = page.getByRole("link", { name: "0:12" });
+  await expect(link).toHaveAttribute("href", `${lessonUrl(s, "01 - Introdução")}?t=12`);
+  await link.click();
+  // The lesson starts there, and "?t=" leaves the address.
+  await expect(page).toHaveURL(lessonUrl(s, "01 - Introdução"));
+  await videoReady(page);
+  expect(await videoTime(page)).toBeCloseTo(12, 0);
+});
+
+test("minutagem com o player do Drive abre o Drive no ponto", async ({ page, seed }) => {
+  const s = await seed();
+  await openLesson(page, s, "Aula 2"); // .mkv: the Drive embed
 
   const note = page.getByRole("textbox", { name: "Minhas anotações" });
   await note.click();
   await page.getByRole("button", { name: "Minutagem" }).click();
   await page.keyboard.type("1:05"); // replaces the selected "00:00"
   await page.keyboard.press("End");
-  await page.keyboard.type("explica variáveis");
-  await expect(note).toHaveValue("[1:05] explica variáveis");
-  await expect(page.getByText(/Salvo às/)).toBeVisible();
+  await page.keyboard.type("explica laços");
+  await expect(note).toHaveValue("[1:05] explica laços");
 
   await page.getByRole("tab", { name: "Visualizar" }).click();
   const stamp = page.getByRole("link", { name: "1:05" });
-  await expect(stamp).toHaveAttribute("href", /\/file\/d\/e2e-m1-intro-video\/view\?t=65s/);
-
-  await page.goto(`/courses/${s.course_id}/notebook`);
-  await expect(page.getByRole("heading", { level: 1, name: "Caderno de anotações" })).toBeVisible();
-  await expect(page.getByText("explica variáveis")).toBeVisible();
-  await expect(page.getByRole("link", { name: "1:05" })).toHaveAttribute("href", /t=65s/);
-  await page.getByRole("link", { name: /01 - Introdução/ }).click();
-  await expect(page).toHaveURL(lessonUrl(s, "01 - Introdução"));
+  await expect(stamp).toHaveAttribute("href", /\/file\/d\/e2e-m2-aula2-video\/view\?t=65s/);
+  await expect(stamp).toHaveAttribute("target", "_blank");
 });
 
 test("prazo do curso mostra o ritmo necessário", async ({ page, seed }) => {
