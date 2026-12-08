@@ -806,6 +806,8 @@ export interface components {
         HeartbeatRequest: {
             /** @description Seconds with the tab visible since the last heartbeat; 0 when the page opens. Capped at 60. */
             seconds: number;
+            /** @description Seconds into the video in the app's player; resume starts there next time. */
+            position?: number;
         };
         ImportJob: {
             readonly id: number;
@@ -863,6 +865,8 @@ export interface components {
             readonly missing_in_drive: boolean;
             readonly embed_url: string;
             readonly drive_url: string;
+            /** @description The video for the app's own <video> player (byte ranges streamed from the Drive). null when the browser can't play the format or Google isn't connected: use embed_url. */
+            readonly stream_url: string | null;
             readonly course: components["schemas"]["Ref"];
             readonly module: components["schemas"]["Ref"];
             readonly progress: components["schemas"]["LessonProgress"];
@@ -882,6 +886,7 @@ export interface components {
             /** Format: date-time */
             readonly last_opened_at: string | null;
             readonly time_on_page_seconds: number;
+            readonly position_seconds: number;
             readonly starred: boolean;
             readonly review_later: boolean;
             readonly difficult: boolean;
@@ -1027,6 +1032,8 @@ export interface components {
             reminder_time?: string;
             /** @description Sync every active course with the Drive once a day. */
             auto_sync?: boolean;
+            /** @description When a video ends in the app's player, count down and open the next lesson, completing this one. */
+            autoplay_next?: boolean;
         };
         /**
          * @description * `done` - Curso concluído
@@ -1212,6 +1219,8 @@ export interface components {
             readonly reminder_channels: components["schemas"]["ReminderChannelsEnum"][];
             /** @description Sync every active course with the Drive once a day. */
             auto_sync?: boolean;
+            /** @description When a video ends in the app's player, count down and open the next lesson, completing this one. */
+            autoplay_next?: boolean;
         };
         StudyStats: {
             /** Format: date */

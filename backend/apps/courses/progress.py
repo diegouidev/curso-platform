@@ -13,6 +13,8 @@ from .models import Lesson, LessonProgress, StudySession
 # Upper bound for one heartbeat. The client sends every 15 s; anything above this is a
 # client bug or a tab that was frozen, and must not inflate the stats.
 MAX_HEARTBEAT_SECONDS = 60
+# Longest video position accepted (a sanity bound, not a real limit).
+MAX_POSITION_SECONDS = 24 * 60 * 60
 
 ContinueReason = Literal["resume", "next", "start"]
 CONTINUE_REASONS = [
@@ -83,20 +85,25 @@ def set_completed(lesson: Lesson, completed: bool) -> LessonProgress:
     return progress
 
 
-def record_heartbeat(lesson: Lesson, seconds: int) -> LessonProgress:
+def record_heartbeat(lesson: Lesson, seconds: int, position: int | None = None) -> LessonProgress:
     """Adds visible time on the lesson page and marks the lesson as the last one opened.
 
     `seconds=0` is the "page opened" ping. Time is also recorded as a StudySession: the
     lesson's latest session is extended when it ended less than MAX_GAP_SECONDS before
-    this chunk of time started, otherwise a new one is opened.
+    this chunk of time started, otherwise a new one is opened. `position` (seconds into
+    the video, from the app's own player) is where "resume" starts next time.
     """
     seconds = max(0, min(seconds, MAX_HEARTBEAT_SECONDS))
     now = timezone.now()
+    changes: dict = {
+        "last_opened_at": now,
+        "time_on_page_seconds": F("time_on_page_seconds") + seconds,
+    }
+    if position is not None:
+        changes["position_seconds"] = max(0, min(position, MAX_POSITION_SECONDS))
     with transaction.atomic():
         progress, _ = LessonProgress.objects.get_or_create(lesson=lesson)
-        LessonProgress.objects.filter(pk=progress.pk).update(
-            last_opened_at=now, time_on_page_seconds=F("time_on_page_seconds") + seconds
-        )
+        LessonProgress.objects.filter(pk=progress.pk).update(**changes)
         if seconds:
             _add_session_time(lesson, now, seconds)
     progress.refresh_from_db()

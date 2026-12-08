@@ -87,6 +87,7 @@ def test_lesson_detail_for_the_player(auth_client, course):
 
     assert data["embed_url"] == "https://drive.google.com/file/d/a/preview"
     assert data["drive_url"] == "https://drive.google.com/file/d/a/view"
+    assert data["stream_url"] is None  # Google not connected here: the Drive embed
     assert data["course"] == {"id": course.pk, "title": "Curso"}
     assert data["module"] == {"id": a.module_id, "title": "M1"}
     assert data["progress"] == {
@@ -94,6 +95,7 @@ def test_lesson_detail_for_the_player(auth_client, course):
         "completed_at": None,
         "last_opened_at": None,
         "time_on_page_seconds": 0,
+        "position_seconds": 0,
         "starred": False,
         "review_later": False,
         "difficult": False,
@@ -343,6 +345,7 @@ def test_preferences_defaults_and_update(auth_client):
         "reminder_time": "20:00:00",
         "reminder_channels": [],
         "auto_sync": True,
+        "autoplay_next": True,
     }
 
     response = auth_client.patch(

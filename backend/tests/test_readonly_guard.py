@@ -1,4 +1,6 @@
-"""Guards for the project's hard rule: never write to (or download from) the Drive."""
+"""Guards for the project's hard rules: never write to the Drive, and read file contents in
+one place only: `open_media`, one byte range of a lesson video streamed through to the
+player (never stored)."""
 
 import re
 from pathlib import Path
@@ -15,6 +17,8 @@ FORBIDDEN_METHODS = re.compile(
 FORBIDDEN_RESOURCES = re.compile(
     r"\.(permissions|comments|replies|revisions|drives|changes|teamdrives|channels|apps)\(\)"
 )
+
+CONTENT_READ = re.compile(r'alt=media|"alt": "media"|googleapis\.com/drive')
 
 
 def python_sources() -> list[Path]:
@@ -40,6 +44,23 @@ def test_drive_client_has_no_write_or_download_calls():
     assert FORBIDDEN_METHODS.findall(source) == []
     assert FORBIDDEN_RESOURCES.findall(source) == []
     assert "MediaIoBaseDownload" not in source
+
+
+def test_the_only_read_of_contents_is_the_video_range_streamed_to_the_player():
+    source = CLIENT.read_text()
+
+    # One `alt=media` request, sent with GET only.
+    assert source.count('"alt": "media"') == 1
+    assert re.findall(r"\.(post|put|patch|delete|request|send)\(", source) == []
+    # Never written anywhere: no files opened, nothing written.
+    assert re.findall(r"\b(open|write|write_bytes|write_text|NamedTemporaryFile)\(", source) == []
+    # And no other module asks the Drive for contents.
+    offenders = [
+        str(p.relative_to(APPS))
+        for p in python_sources()
+        if p != CLIENT and CONTENT_READ.search(p.read_text())
+    ]
+    assert offenders == []
 
 
 def test_scope_strings_never_widen():

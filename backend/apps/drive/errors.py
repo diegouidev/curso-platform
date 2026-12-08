@@ -47,6 +47,15 @@ class DriveAccessDenied(DriveError):
     message = "A conta Google conectada não tem permissão para ler esta pasta."
 
 
+class DriveDownloadBlocked(DriveError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "drive_download_blocked"
+    message = (
+        "O Drive não libera o conteúdo deste vídeo para leitura (download bloqueado pelo dono "
+        "ou cota de download excedida). Use o player do Drive."
+    )
+
+
 class DriveRateLimited(DriveError):
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     code = "drive_rate_limited"

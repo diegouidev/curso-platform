@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.http import HttpResponse
+from django.http.response import HttpResponseBase
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -17,10 +18,12 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.authentication import JWTAuthentication
 
-from apps.drive.client import drive_client
+from apps.accounts.authentication import RefreshCookieAuthentication
+from apps.drive.client import drive_client, open_media
 
-from . import backup, cards, jobs, organize, planning, reminders
+from . import backup, cards, jobs, organize, planning, reminders, video
 from . import progress as study
 from .models import (
     Course,
@@ -191,6 +194,23 @@ class LessonDetailView(APIView):
         return Response(serializer.data)
 
 
+class LessonVideoView(APIView):
+    """The lesson video for the app's <video> player, streamed from the Drive in byte ranges
+    (see video.py). `<video>` can't send the in-memory access token, so the httpOnly refresh
+    cookie also authenticates here, as for the course covers. Errors (Google not connected,
+    download blocked by the owner…) make the player fall back to the Drive embed."""
+
+    authentication_classes = (JWTAuthentication, RefreshCookieAuthentication)
+
+    @extend_schema(exclude=True)
+    def get(self, request: Request, pk: int) -> HttpResponseBase:
+        lesson = get_object_or_404(Lesson, pk=pk, missing_in_drive=False)
+        upstream = open_media(
+            lesson.drive_file_id, video.upstream_range(request.headers.get("Range"))
+        )
+        return video.video_response(upstream, lesson)
+
+
 class LessonCompleteView(APIView):
     @extend_schema(request=None, responses=LessonProgressSerializer, tags=["lessons"])
     def post(self, request: Request, pk: int) -> Response:
@@ -211,7 +231,9 @@ class LessonHeartbeatView(APIView):
         lesson = get_object_or_404(Lesson, pk=pk)
         payload = HeartbeatSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        progress = study.record_heartbeat(lesson, payload.validated_data["seconds"])
+        progress = study.record_heartbeat(
+            lesson, payload.validated_data["seconds"], payload.validated_data.get("position")
+        )
         return Response(LessonProgressSerializer(progress).data)
 
 

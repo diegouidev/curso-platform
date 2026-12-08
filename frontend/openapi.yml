@@ -1463,6 +1463,12 @@ components:
           minimum: 0
           description: Seconds with the tab visible since the last heartbeat; 0 when
             the page opens. Capped at 60.
+        position:
+          type: integer
+          maximum: 86400
+          minimum: 0
+          description: Seconds into the video in the app's player; resume starts there
+            next time.
       required:
       - seconds
     ImportJob:
@@ -1618,6 +1624,13 @@ components:
         drive_url:
           type: string
           readOnly: true
+        stream_url:
+          type: string
+          nullable: true
+          readOnly: true
+          description: 'The video for the app''s own <video> player (byte ranges streamed
+            from the Drive). null when the browser can''t play the format or Google
+            isn''t connected: use embed_url.'
         course:
           allOf:
           - $ref: '#/components/schemas/Ref'
@@ -1679,6 +1692,7 @@ components:
       - previous
       - progress
       - section
+      - stream_url
       - title
       - title_is_custom
       - total
@@ -1701,6 +1715,9 @@ components:
         time_on_page_seconds:
           type: integer
           readOnly: true
+        position_seconds:
+          type: integer
+          readOnly: true
         starred:
           type: boolean
           readOnly: true
@@ -1715,6 +1732,7 @@ components:
       - completed_at
       - difficult
       - last_opened_at
+      - position_seconds
       - review_later
       - starred
       - time_on_page_seconds
@@ -2101,6 +2119,10 @@ components:
         auto_sync:
           type: boolean
           description: Sync every active course with the Drive once a day.
+        autoplay_next:
+          type: boolean
+          description: When a video ends in the app's player, count down and open
+            the next lesson, completing this one.
     PlanStatusEnum:
       enum:
       - done
@@ -2533,6 +2555,10 @@ components:
         auto_sync:
           type: boolean
           description: Sync every active course with the Drive once a day.
+        autoplay_next:
+          type: boolean
+          description: When a video ends in the app's player, count down and open
+            the next lesson, completing this one.
       required:
       - reminder_channels
     StudyStats:

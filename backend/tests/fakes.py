@@ -2,15 +2,19 @@
 
 Implements only what DriveClient uses — `files().list`, `files().get`, `about().get` — and
 asserts on every call that the read-only/shared-drive parameters are sent. Pages are tiny
-by default so pagination is always exercised.
+by default so pagination is always exercised. `media` stands in for the video byte-range
+GET of `open_media` (`apps.drive.client.media_transport`).
 """
 
+import io
 import json
 import re
 from dataclasses import dataclass, field
 
 import httplib2
+import requests
 from googleapiclient.errors import HttpError
+from requests.structures import CaseInsensitiveDict
 
 FOLDER = "application/vnd.google-apps.folder"
 SHORTCUT = "application/vnd.google-apps.shortcut"
@@ -19,12 +23,29 @@ EXPECTED_LIST_FIELDS = (
     "nextPageToken, files(id, name, mimeType, videoMediaMetadata(durationMillis), "
     "modifiedTime, shortcutDetails(targetId, targetMimeType))"
 )
+MEDIA_URL = re.compile(r"^https://www\.googleapis\.com/drive/v3/files/(?P<id>[^/?]+)$")
+MEDIA_RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 
 def http_error(status: int, reason: str = "") -> HttpError:
     errors = [{"reason": reason, "message": reason}] if reason else []
     content = json.dumps({"error": {"code": status, "errors": errors}}).encode()
     return HttpError(httplib2.Response({"status": status}), content)
+
+
+def media_response(status: int, body: bytes = b"", headers: dict | None = None):
+    """A real `requests.Response` with an unread body, like `stream=True` gives."""
+    response = requests.Response()
+    response.status_code = status
+    response.headers = CaseInsensitiveDict(headers or {})
+    response.raw = io.BytesIO(body)
+    return response
+
+
+def media_error(status: int, reason: str = "") -> requests.Response:
+    errors = [{"reason": reason, "message": reason}] if reason else []
+    body = json.dumps({"error": {"code": status, "errors": errors}}).encode()
+    return media_response(status, body, {"Content-Type": "application/json"})
 
 
 @dataclass
@@ -38,6 +59,12 @@ class Item:
     target_id: str | None = None
     target_mime: str | None = None
     forbidden: bool = False
+    # File contents served by `media` (None: no contents, a 404 there).
+    content: bytes | None = None
+    # Content-Type of `media` when it differs from mimeType (the E2E videos are WebM).
+    media_type: str | None = None
+    # False: the owner disabled downloads for viewers.
+    can_download: bool = True
 
     def as_api(self) -> dict:
         data = {
@@ -103,6 +130,7 @@ class FakeDrive:
     items: dict[str, Item] = field(default_factory=dict)
     calls: list[tuple[str, dict]] = field(default_factory=list)
     pending_errors: list[Exception] = field(default_factory=list)
+    pending_media_errors: list[requests.Response] = field(default_factory=list)
 
     # --- tree building ---------------------------------------------------------------
     def folder(self, id: str, name: str, parent: str | None = None) -> str:
@@ -130,6 +158,58 @@ class FakeDrive:
 
     def fail_next(self, status: int, reason: str = "", times: int = 1) -> None:
         self.pending_errors.extend(http_error(status, reason) for _ in range(times))
+
+    def fail_next_media(self, status: int, reason: str = "", times: int = 1) -> None:
+        self.pending_media_errors.extend(media_error(status, reason) for _ in range(times))
+
+    # --- video byte ranges (stands in for apps.drive.client.media_transport) ------------
+    def media(self, url: str, *, headers: dict, params: dict) -> requests.Response:
+        self.calls.append(("media", {"url": url, "headers": headers, "params": params}))
+        assert params == {"alt": "media", "supportsAllDrives": "true"}
+        assert headers["Authorization"].startswith("Bearer ")
+        assert headers["Accept-Encoding"] == "identity"
+        if self.pending_media_errors:
+            return self.pending_media_errors.pop(0)
+        match = MEDIA_URL.match(url)
+        assert match, f"unexpected media url: {url}"
+        item = self.items.get(match["id"])
+        if item is None or item.content is None:
+            return media_error(404, "notFound")
+        if item.forbidden:
+            return media_error(403, "insufficientFilePermissions")
+        if not item.can_download:
+            return media_error(403, "cannotDownloadFile")
+        return self._range(item, headers.get("Range", ""))
+
+    def _range(self, item: Item, header: str) -> requests.Response:
+        data, content_type = item.content or b"", item.media_type or item.mime_type
+        size = len(data)
+        match = MEDIA_RANGE.match(header)
+        if not match:
+            return media_response(
+                200, data, {"Content-Type": content_type, "Content-Length": str(size)}
+            )
+        first, last = match.groups()
+        if first:
+            start, end = int(first), min(int(last), size - 1) if last else size - 1
+        else:
+            start, end = max(0, size - int(last)), size - 1
+        if start >= size:
+            return media_response(416, b"", {"Content-Range": f"bytes */{size}"})
+        body = data[start : end + 1]
+        return media_response(
+            206,
+            body,
+            {
+                "Content-Type": content_type,
+                "Content-Length": str(len(body)),
+                "Content-Range": f"bytes {start}-{end}/{size}",
+            },
+        )
+
+    @property
+    def media_calls(self) -> list[dict]:
+        return [kwargs for name, kwargs in self.calls if name == "media"]
 
     # --- service API -------------------------------------------------------------------
     def files(self) -> _Files:

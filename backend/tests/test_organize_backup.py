@@ -262,13 +262,16 @@ def studied(course):
         completed_at=now - timedelta(days=2),
         last_opened_at=now - timedelta(days=2),
         time_on_page_seconds=600,
+        position_seconds=312,
     )
     StudySession.objects.create(
         lesson=a2, started_at=now - timedelta(days=2), ended_at=now - timedelta(days=2), seconds=600
     )
     Note.objects.create(lesson=b1, content="# Resumo\n\nObserver desacopla.")
     Note.objects.create(lesson=lesson("a10"), content="")  # empty: not exported
-    StudyPreferences.objects.update_or_create(pk=1, defaults={"suggest_completion_percent": 75})
+    StudyPreferences.objects.update_or_create(
+        pk=1, defaults={"suggest_completion_percent": 75, "autoplay_next": False}
+    )
     return course
 
 
@@ -320,9 +323,35 @@ def test_backup_roundtrip_restores_everything(auth_client, studied):
     assert stats["notes_restored"] == 1
     assert stats["sessions_added"] == 1
     assert stats["preferences_restored"] is True
-    assert LessonProgress.objects.get(lesson__drive_file_id="a2").completed is True
+    restored = LessonProgress.objects.get(lesson__drive_file_id="a2")
+    assert restored.completed is True
+    assert restored.position_seconds == 312
     assert Note.objects.get(lesson__drive_file_id="b1").content.startswith("# Resumo")
     assert StudyPreferences.load().suggest_completion_percent == 75
+    assert StudyPreferences.load().autoplay_next is False
+
+
+def test_restore_keeps_the_position_of_a_more_recent_local_visit(auth_client, studied):
+    exported = json.loads(auth_client.get("/api/export").content)
+    LessonProgress.objects.filter(lesson__drive_file_id="a2").update(
+        last_opened_at=timezone.now(), position_seconds=45
+    )
+
+    upload(auth_client, exported)
+
+    assert LessonProgress.objects.get(lesson__drive_file_id="a2").position_seconds == 45
+
+
+def test_backups_without_a_position_still_restore(auth_client, studied):
+    exported = json.loads(auth_client.get("/api/export").content)
+    for item in exported["courses"][0]["lessons"]:
+        if item["progress"]:
+            del item["progress"]["position_seconds"]
+    del exported["preferences"]["autoplay_next"]
+    LessonProgress.objects.all().delete()
+
+    assert upload(auth_client, exported).status_code == 200
+    assert LessonProgress.objects.get(lesson__drive_file_id="a2").position_seconds == 0
 
 
 def test_restoring_twice_changes_nothing(auth_client, studied):

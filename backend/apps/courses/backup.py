@@ -39,6 +39,7 @@ PREFERENCE_FIELDS = [
     "reminder_enabled",
     "reminder_time",
     "auto_sync",
+    "autoplay_next",
 ]
 CARD_FIELDS = ["ease", "interval_days", "repetitions", "lapses", "due_on", "last_reviewed_at"]
 
@@ -101,6 +102,7 @@ def _lesson_data(lesson: Lesson) -> dict | None:
             "completed_at": _iso(progress.completed_at),
             "last_opened_at": _iso(progress.last_opened_at),
             "time_on_page_seconds": progress.time_on_page_seconds,
+            "position_seconds": progress.position_seconds,
             "starred": progress.starred,
             "review_later": progress.review_later,
             "difficult": progress.difficult,
@@ -225,6 +227,7 @@ def _merge_progress(lesson: Lesson, backup: dict) -> bool:
         progress.completed_at,
         progress.last_opened_at,
         progress.time_on_page_seconds,
+        progress.position_seconds,
         *(getattr(progress, mark) for mark in LessonProgress.MARKS),
     )
     if backup["completed"]:
@@ -236,6 +239,9 @@ def _merge_progress(lesson: Lesson, backup: dict) -> bool:
     opened = backup.get("last_opened_at")
     if opened and (progress.last_opened_at is None or opened > progress.last_opened_at):
         progress.last_opened_at = opened
+        # Where the video was left goes with the most recent visit.
+        if backup.get("position_seconds"):
+            progress.position_seconds = backup["position_seconds"]
     progress.time_on_page_seconds = max(
         progress.time_on_page_seconds, backup["time_on_page_seconds"]
     )
@@ -247,6 +253,7 @@ def _merge_progress(lesson: Lesson, backup: dict) -> bool:
         progress.completed_at,
         progress.last_opened_at,
         progress.time_on_page_seconds,
+        progress.position_seconds,
         *(getattr(progress, mark) for mark in LessonProgress.MARKS),
     )
     if after == before:

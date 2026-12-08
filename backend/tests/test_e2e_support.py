@@ -37,3 +37,23 @@ def test_e2e_reset_imports_the_fake_course(monkeypatch):
     # Reset wipes user data but keeps the login and the Google account.
     seed.reset(with_course=False)
     assert not Course.objects.exists()
+
+
+def test_e2e_videos_play_the_sample_and_mkv_uses_the_drive_embed(monkeypatch, auth_client):
+    from apps.e2e import seed
+    from apps.e2e.drive import FAKE_DRIVE, SAMPLE_VIDEO
+
+    monkeypatch.setattr("apps.drive.client.build_service", lambda credentials: FAKE_DRIVE)
+    monkeypatch.setattr("apps.drive.client.media_transport", FAKE_DRIVE.media)
+    with override_settings(COURSE_IMPORT_ASYNC=False):
+        course = seed.reset(with_course=True)
+    lessons = {lesson.title: lesson for lesson in Lesson.objects.filter(module__course=course)}
+    welcome, mkv = lessons["00 - Boas-vindas"], lessons["Aula 2"]
+
+    response = auth_client.get(f"/api/lessons/{welcome.pk}/video", HTTP_RANGE="bytes=0-")
+
+    assert response.status_code == 206
+    assert response["Content-Type"] == "video/webm"
+    assert b"".join(response.streaming_content) == SAMPLE_VIDEO  # smaller than one range
+    assert auth_client.get(f"/api/lessons/{welcome.pk}").json()["stream_url"]
+    assert auth_client.get(f"/api/lessons/{mkv.pk}").json()["stream_url"] is None

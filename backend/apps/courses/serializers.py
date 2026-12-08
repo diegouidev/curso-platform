@@ -2,7 +2,7 @@ from django.core.files.uploadedfile import UploadedFile
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from . import cards, planning
+from . import cards, planning, video
 from . import progress as study
 from .models import (
     Attachment,
@@ -375,6 +375,7 @@ class LessonProgressSerializer(serializers.ModelSerializer):
             "completed_at",
             "last_opened_at",
             "time_on_page_seconds",
+            "position_seconds",
             "starred",
             "review_later",
             "difficult",
@@ -435,6 +436,13 @@ class LessonDetailSerializer(serializers.ModelSerializer):
 
     embed_url = serializers.SerializerMethodField()
     drive_url = serializers.SerializerMethodField()
+    stream_url = serializers.SerializerMethodField(
+        help_text=(
+            "The video for the app's own <video> player (byte ranges streamed from the Drive). "
+            "null when the browser can't play the format or Google isn't connected: use "
+            "embed_url."
+        )
+    )
     course = RefSerializer(source="module.course", read_only=True)
     module = RefSerializer(read_only=True)
     progress = serializers.SerializerMethodField()
@@ -464,6 +472,7 @@ class LessonDetailSerializer(serializers.ModelSerializer):
             "missing_in_drive",
             "embed_url",
             "drive_url",
+            "stream_url",
             "course",
             "module",
             "progress",
@@ -485,6 +494,9 @@ class LessonDetailSerializer(serializers.ModelSerializer):
 
     def get_drive_url(self, obj: Lesson) -> str:
         return DRIVE_FILE_VIEW_URL.format(obj.drive_file_id)
+
+    def get_stream_url(self, obj: Lesson) -> str | None:
+        return video.stream_url(obj)
 
     @extend_schema_field(LessonProgressSerializer)
     def get_progress(self, obj: Lesson) -> dict:
@@ -515,6 +527,12 @@ class HeartbeatSerializer(serializers.Serializer):
             "Seconds with the tab visible since the last heartbeat; 0 when the page opens. "
             f"Capped at {study.MAX_HEARTBEAT_SECONDS}."
         ),
+    )
+    position = serializers.IntegerField(
+        min_value=0,
+        max_value=study.MAX_POSITION_SECONDS,
+        required=False,
+        help_text="Seconds into the video in the app's player; resume starts there next time.",
     )
 
 
@@ -566,6 +584,7 @@ class StudyPreferencesSerializer(serializers.ModelSerializer):
             "reminder_time",
             "reminder_channels",
             "auto_sync",
+            "autoplay_next",
         ]
 
     @extend_schema_field(
@@ -812,6 +831,7 @@ class BackupProgressSerializer(serializers.Serializer):
     completed_at = serializers.DateTimeField(allow_null=True, required=False)
     last_opened_at = serializers.DateTimeField(allow_null=True, required=False)
     time_on_page_seconds = serializers.IntegerField(min_value=0, default=0)
+    position_seconds = serializers.IntegerField(min_value=0, default=0)
     starred = serializers.BooleanField(default=False)
     review_later = serializers.BooleanField(default=False)
     difficult = serializers.BooleanField(default=False)

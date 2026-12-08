@@ -4,11 +4,20 @@ Reuses tests.fakes.FakeDrive, which asserts on every call that only read endpoin
 the shared-drive parameters are used.
 """
 
+from pathlib import Path
+
 from tests.fakes import FakeDrive
 
 COURSE_FOLDER_ID = "E2E-course-root-0001"
 COURSE_LINK = f"https://drive.google.com/drive/folders/{COURSE_FOLDER_ID}?usp=sharing"
 ACCOUNT_EMAIL = "aluno.e2e@example.com"
+# What every video plays in the E2E stack: 30 s of VP9 test pattern, 256x144, no audio.
+# WebM because Playwright's Chromium has no H.264. Made with:
+#   ffmpeg -f lavfi -i testsrc=size=256x144:rate=10:duration=30 -c:v libvpx-vp9 -crf 55
+#          -b:v 0 -g 10 -an -cues_to_front 1 sample.webm
+SAMPLE_VIDEO = (Path(__file__).parent / "sample.webm").read_bytes()
+# Bytes no browser can decode: the player must fall back to the Drive embed.
+BROKEN_VIDEO = b"not a video " * 1024
 # Exercises truncation (ellipsis) in narrow layouts.
 LONG_TITLE = "Aula 3 - Um título bem longo para garantir que nomes enormes de aula são cortados com reticências"
 
@@ -23,8 +32,11 @@ def build_fake_drive() -> FakeDrive:
         02 - Variáveis.mp4 (5:00) + 02 - Variáveis.pdf
         10 - Revisão.mp4 (2:00)
       Módulo 2 - Prática/
-        Aula 1.mp4 (3:00), Aula 2.mp4 (4:00), Aula 3 - <very long title>.mp4 (2:30)
+        Aula 1.mp4 (3:00), Aula 2.mkv (4:00), Aula 3 - <very long title>.mp4 (2:30)
         Extras/Extras - Bônus.mp4 (1:00)   -> section "Extras", lesson "Extras - Bônus"
+
+    Every .mp4 plays SAMPLE_VIDEO in the app's player, except "Extras - Bônus" (undecodable:
+    falls back to the Drive embed). "Aula 2" is .mkv: straight to the Drive embed.
     """
     drive = FakeDrive(page_size=3, email=ACCOUNT_EMAIL)
     root = drive.folder(COURSE_FOLDER_ID, "Curso E2E de Python")
@@ -39,10 +51,15 @@ def build_fake_drive() -> FakeDrive:
 
     m2 = drive.folder("e2e-module-2-prat", "Módulo 2 - Prática", root)
     drive.file("e2e-m2-aula1-video", "Aula 1.mp4", m2, duration_ms=180_000)
-    drive.file("e2e-m2-aula2-video", "Aula 2.mp4", m2, duration_ms=240_000)
+    drive.file("e2e-m2-aula2-video", "Aula 2.mkv", m2, mime="video/x-matroska", duration_ms=240_000)
     drive.file("e2e-m2-aula3-video", f"{LONG_TITLE}.mp4", m2, duration_ms=150_000)
     extras = drive.folder("e2e-m2-extras-dir", "Extras", m2)
     drive.file("e2e-m2-bonus-video", "Extras - Bônus.mp4", extras, duration_ms=60_000)
+    for item in drive.items.values():
+        if item.mime_type == "video/mp4":
+            item.content, item.media_type = SAMPLE_VIDEO, "video/webm"
+    drive.items["e2e-m2-bonus-video"].content = BROKEN_VIDEO
+    drive.items["e2e-m2-bonus-video"].media_type = "video/mp4"
     return drive
 
 

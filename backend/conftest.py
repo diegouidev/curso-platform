@@ -51,6 +51,7 @@ def fake_drive(monkeypatch) -> FakeDrive:
     drive = FakeDrive()
     monkeypatch.setattr("apps.drive.client.build_service", lambda credentials: drive)
     monkeypatch.setattr("apps.drive.views.build_service", lambda credentials: drive)
+    monkeypatch.setattr("apps.drive.client.media_transport", drive.media)
     return drive
 
 

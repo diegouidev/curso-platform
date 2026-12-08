@@ -135,6 +135,8 @@ class LessonProgress(models.Model):
     completed_at = models.DateTimeField(null=True, blank=True)
     last_opened_at = models.DateTimeField(null=True, blank=True)
     time_on_page_seconds = models.PositiveIntegerField(default=0)
+    # Where the video was last left in the app's own player (the Drive embed can't tell).
+    position_seconds = models.PositiveIntegerField(default=0)
     # The user's own marks, listed together on the "Marcadas" page.
     starred = models.BooleanField(default=False)
     review_later = models.BooleanField(default=False)
@@ -202,6 +204,13 @@ class StudyPreferences(models.Model):
     reminder_last_sent_on = models.DateField(null=True, blank=True)
     auto_sync = models.BooleanField(
         default=True, help_text="Sync every active course with the Drive once a day."
+    )
+    autoplay_next = models.BooleanField(
+        default=True,
+        help_text=(
+            "When a video ends in the app's player, count down and open the next lesson, "
+            "completing this one."
+        ),
     )
 
     class Meta:
