@@ -20,12 +20,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useNotebook, type Notebook } from "@/features/courses/api";
-import { useGoogleStatus } from "@/features/google/api";
 import { lessonPath } from "@/features/lessons/api";
 import { ApiError } from "@/lib/api/client";
 import { downloadFile } from "@/lib/download";
 import { plural } from "@/lib/format";
-import { driveAtTime } from "@/lib/timestamps";
 
 const updatedFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" });
 
@@ -39,7 +37,12 @@ export default function NotebookPage() {
 
   if (isPending) {
     return (
-      <div className="mx-auto grid max-w-3xl gap-6" aria-busy="true" aria-label="Carregando">
+      <div
+        className="mx-auto grid max-w-3xl gap-6"
+        role="status"
+        aria-busy="true"
+        aria-label="Carregando"
+      >
         <Skeleton className="h-4 w-40" />
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-40 rounded-xl" />
@@ -66,7 +69,6 @@ export default function NotebookPage() {
 
 function NotebookView({ notebook }: { notebook: Notebook }) {
   const { course, modules } = notebook;
-  const { data: google } = useGoogleStatus();
   const [downloading, setDownloading] = useState(false);
 
   const download = async () => {
@@ -186,8 +188,9 @@ function NotebookView({ notebook }: { notebook: Notebook }) {
                       </p>
                     </header>
                     <Markdown
+                      // The lesson page plays from there (or offers the Drive at that time).
                       timestampHref={(seconds) =>
-                        driveAtTime(lesson.drive_url, seconds, google?.email)
+                        `${lessonPath(course.id, lesson.id)}?t=${seconds}`
                       }
                     >
                       {lesson.content}

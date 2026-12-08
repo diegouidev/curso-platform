@@ -205,7 +205,7 @@ function BottomNav({ pathname }: { pathname: string }) {
 
 function ShellSkeleton() {
   return (
-    <div className="grid gap-6" aria-busy="true" aria-label="Carregando">
+    <div className="grid gap-6" role="status" aria-busy="true" aria-label="Carregando">
       <Skeleton className="h-8 w-64" />
       <Skeleton className="h-40 w-full rounded-xl" />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

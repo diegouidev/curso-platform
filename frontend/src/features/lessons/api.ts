@@ -114,19 +114,20 @@ export function useSetCompleted(lesson: Pick<LessonDetail, "id" | "course">) {
 }
 
 /**
- * Reports visible time on the lesson page. `keepalive` lets the request outlive the page
- * (tab closed, navigation), which sendBeacon can't do with the Bearer header.
+ * Reports visible time on the lesson page and, with the app's own player, where the video
+ * is (`position`, for "resume"). `keepalive` lets the request outlive the page (tab closed,
+ * navigation), which sendBeacon can't do with the Bearer header.
  */
 export async function sendHeartbeat(
   queryClient: QueryClient,
   id: number,
   seconds: number,
-  { keepalive = false } = {},
+  { keepalive = false, position }: { keepalive?: boolean; position?: number } = {},
 ): Promise<LessonProgress> {
   const progress = await unwrap(
     api.POST("/api/lessons/{id}/heartbeat", {
       params: { path: { id } },
-      body: { seconds },
+      body: position == null ? { seconds } : { seconds, position },
       keepalive,
     }),
   );

@@ -14,7 +14,7 @@ import {
   PanelRightOpen,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -36,11 +36,27 @@ import {
   type LessonRef,
 } from "@/features/lessons/api";
 import { AttachmentList } from "@/features/lessons/attachment-list";
+import { EndScreen } from "@/features/lessons/end-screen";
 import { LessonMarks } from "@/features/lessons/lesson-marks";
 import { LessonOutline } from "@/features/lessons/lesson-outline";
-import { LESSON_SHORTCUTS, useLessonShortcuts } from "@/features/lessons/use-lesson-shortcuts";
+import {
+  LESSON_SHORTCUTS,
+  useLessonShortcuts,
+  type ShortcutMap,
+} from "@/features/lessons/use-lesson-shortcuts";
 import { useTimeOnPage } from "@/features/lessons/use-time-on-page";
-import { VideoPlayer, type VideoPlayerControls } from "@/features/lessons/video-player";
+import {
+  applySpeed,
+  formatSpeed,
+  nextSpeed,
+  seekBy,
+  togglePlay,
+} from "@/features/lessons/video-controls";
+import {
+  VideoPlayer,
+  type PlayerStart,
+  type VideoPlayerControls,
+} from "@/features/lessons/video-player";
 import { withAuthUser } from "@/features/lessons/video-help";
 import { NoteEditor } from "@/features/notes/note-editor";
 import { ApiError } from "@/lib/api/client";
@@ -112,8 +128,10 @@ type PlayerProps = {
 function LessonPlayer({ lesson, course, courseError, focusMode, onToggleFocusMode }: PlayerProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
   const playerRef = useRef<VideoPlayerControls>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [ended, setEnded] = useState(false);
   const setCompleted = useSetCompleted(lesson);
   const { data: preferences } = usePreferences();
   const { data: google } = useGoogleStatus();
@@ -121,6 +139,20 @@ function LessonPlayer({ lesson, course, courseError, focusMode, onToggleFocusMod
   const courseId = lesson.course.id;
   const completed = lesson.progress.completed;
   const playable = !lesson.missing_in_drive;
+
+  // Read once per lesson: "?t=750" (a note timestamp) and "?autoplay=1" (the end screen).
+  const [launch] = useState(() => readLaunch(searchParams));
+  const [start] = useState<PlayerStart | null>(() =>
+    launch.seconds != null
+      ? { seconds: launch.seconds, source: "link" }
+      : lesson.progress.position_seconds > 0
+        ? { seconds: lesson.progress.position_seconds, source: "resume" }
+        : null,
+  );
+  // Then dropped from the address: a reload resumes where the video was, not at the link.
+  useEffect(() => {
+    if (launch.fromUrl) window.history.replaceState(null, "", window.location.pathname);
+  }, [launch]);
 
   useEffect(() => {
     document.title = `${lesson.title} · Estudos`;
@@ -136,9 +168,12 @@ function LessonPlayer({ lesson, course, courseError, focusMode, onToggleFocusMod
     if (target) router.push(lessonPath(courseId, target.id));
   };
 
-  const markCompleted = (value: boolean) =>
-    setCompleted.mutate(value, {
-      onSuccess: () => {
+  /** `continuing`: completed on the way to the next lesson (end screen): no "press N" hint.
+   * The toast hangs off mutateAsync's promise, not mutate's callbacks: the end screen
+   * navigates right away, and mutate's callbacks are dropped once this page unmounts. */
+  const markCompleted = (value: boolean, { continuing = false } = {}) =>
+    void setCompleted.mutateAsync(value).then(
+      () => {
         if (!value) return;
         if (course && finishesCourse(course, lesson.id)) {
           toast.success("Curso concluído! 🎉", {
@@ -152,24 +187,43 @@ function LessonPlayer({ lesson, course, courseError, focusMode, onToggleFocusMod
           });
           return;
         }
-        toast.success("Aula concluída", {
+        toast.success(continuing ? `Aula concluída: ${lesson.title}` : "Aula concluída", {
           id: `completed-${lesson.id}`,
-          description: lesson.next
-            ? "Pressione N ou use o botão Próxima para seguir."
-            : "Esta era a última aula do curso. 🎉",
+          description: continuing
+            ? undefined
+            : lesson.next
+              ? "Pressione N ou use o botão Próxima para seguir."
+              : "Esta era a última aula do curso. 🎉",
           action: { label: "Desfazer", onClick: () => setCompleted.mutate(false) },
         });
       },
-      onError: () => toast.error("Não foi possível salvar. Tente de novo."),
-    });
+      () => toast.error("Não foi possível salvar. Tente de novo."),
+    );
 
   const toggleCompleted = () => markCompleted(!completed);
+
+  /** End screen: complete this lesson if needed and play the next one. */
+  const continueToNext = () => {
+    if (!completed) markCompleted(true, { continuing: true });
+    if (lesson.next) router.push(`${lessonPath(courseId, lesson.next.id)}?autoplay=1`);
+  };
+
+  /** A "[12:30]" in the note: jump there in the app's player (false with the Drive embed). */
+  const seekTo = (seconds: number): boolean => {
+    const video = playerRef.current?.video();
+    if (!video) return false;
+    video.currentTime = seconds;
+    void video.play().catch(() => undefined);
+    setEnded(false);
+    document.getElementById("player")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return true;
+  };
 
   const percent = preferences?.suggest_completion ? preferences.suggest_completion_percent : null;
   const thresholdSeconds =
     percent != null && lesson.duration_seconds ? (lesson.duration_seconds * percent) / 100 : null;
 
-  useTimeOnPage({
+  const timeOnPage = useTimeOnPage({
     lessonId: lesson.id,
     enabled: playable,
     initialSeconds: lesson.progress.time_on_page_seconds,
@@ -182,15 +236,49 @@ function LessonPlayer({ lesson, course, courseError, focusMode, onToggleFocusMod
         action: { label: "Concluir", onClick: () => markCompleted(true) },
       });
     },
+    getPosition: () => playerRef.current?.position() ?? null,
+    initialPosition: lesson.progress.position_seconds,
   });
 
-  useLessonShortcuts({
+  /** A shortcut for the app's own player; with the Drive embed the key keeps its default. */
+  const onVideo =
+    (action: (video: HTMLVideoElement, player: VideoPlayerControls) => void) => () => {
+      const player = playerRef.current;
+      const video = player?.video();
+      if (!player || !video) return false;
+      action(video, player);
+    };
+  const seek = (seconds: number) =>
+    onVideo((video, player) => {
+      seekBy(video, seconds);
+      player.flash(
+        `${seconds > 0 ? "+" : "−"}${Math.abs(seconds)} s`,
+        seconds > 0 ? "right" : "left",
+      );
+    });
+  const changeSpeed = (step: 1 | -1) =>
+    onVideo((video, player) => {
+      const speed = nextSpeed(video.playbackRate, step);
+      applySpeed(video, speed);
+      player.flash(formatSpeed(speed));
+    });
+  const shortcuts: ShortcutMap = {
     [LESSON_SHORTCUTS.complete]: toggleCompleted,
     [LESSON_SHORTCUTS.next]: () => goTo(lesson.next),
     [LESSON_SHORTCUTS.previous]: () => goTo(lesson.previous),
     [LESSON_SHORTCUTS.fullscreen]: () => playerRef.current?.toggleFullscreen(),
     [LESSON_SHORTCUTS.focus]: onToggleFocusMode,
-  });
+    [LESSON_SHORTCUTS.playPause]: onVideo(togglePlay),
+    " ": onVideo(togglePlay),
+    [LESSON_SHORTCUTS.back]: seek(-10),
+    [LESSON_SHORTCUTS.forward]: seek(10),
+    arrowleft: seek(-5),
+    arrowright: seek(5),
+    [LESSON_SHORTCUTS.slower]: changeSpeed(-1),
+    [LESSON_SHORTCUTS.faster]: changeSpeed(1),
+    [LESSON_SHORTCUTS.miniPlayer]: onVideo((_video, player) => player.togglePictureInPicture()),
+  };
+  useLessonShortcuts(shortcuts);
 
   const hasMaterials = lesson.attachments.length > 0 || lesson.module_attachments.length > 0;
   const outline = course ? (
@@ -256,12 +344,33 @@ function LessonPlayer({ lesson, course, courseError, focusMode, onToggleFocusMod
         </div>
 
         {playable ? (
-          <VideoPlayer
-            embedUrl={lesson.embed_url}
-            driveUrl={lesson.drive_url}
-            title={lesson.title}
-            controlsRef={playerRef}
-          />
+          <div id="player" className="scroll-mt-20">
+            <VideoPlayer
+              streamUrl={lesson.stream_url}
+              embedUrl={lesson.embed_url}
+              driveUrl={lesson.drive_url}
+              title={lesson.title}
+              start={start}
+              autoplay={launch.autoplay}
+              controlsRef={playerRef}
+              onPlay={() => setEnded(false)}
+              onPause={timeOnPage.flush}
+              onEnded={() => setEnded(true)}
+              overlay={
+                ended ? (
+                  <EndScreen
+                    next={lesson.next}
+                    completed={completed}
+                    countdown={preferences?.autoplay_next ?? true}
+                    onContinue={continueToNext}
+                    onComplete={() => markCompleted(true)}
+                    onReplay={() => seekTo(0)}
+                    onClose={() => setEnded(false)}
+                  />
+                ) : null
+              }
+            />
+          </div>
         ) : (
           <MissingInDrive driveUrl={withAuthUser(lesson.drive_url, google?.email)} />
         )}
@@ -333,7 +442,7 @@ function LessonPlayer({ lesson, course, courseError, focusMode, onToggleFocusMod
 
           <LessonMarks lesson={lesson} />
 
-          <ShortcutHints />
+          <ShortcutHints video={playable && lesson.stream_url !== null} />
         </section>
 
         {hasMaterials && (
@@ -361,6 +470,8 @@ function LessonPlayer({ lesson, course, courseError, focusMode, onToggleFocusMod
           courseId={courseId}
           driveUrl={playable ? lesson.drive_url : undefined}
           googleEmail={google?.email}
+          onTimestamp={seekTo}
+          getCurrentTime={() => playerRef.current?.position() ?? null}
         />
       </div>
 
@@ -449,25 +560,47 @@ function NeighborButton({
   );
 }
 
-function ShortcutHints() {
-  const items: [string, string][] = [
-    [LESSON_SHORTCUTS.complete, "concluir"],
-    [LESSON_SHORTCUTS.previous, "anterior"],
-    [LESSON_SHORTCUTS.next, "próxima"],
-    [LESSON_SHORTCUTS.fullscreen, "tela cheia"],
-    [LESSON_SHORTCUTS.focus, "modo foco"],
+/** `video`: the app's own player is in use, so the playback keys work too. */
+function ShortcutHints({ video }: { video: boolean }) {
+  const items: [string[], string][] = [
+    [[LESSON_SHORTCUTS.complete], "concluir"],
+    [[LESSON_SHORTCUTS.previous], "anterior"],
+    [[LESSON_SHORTCUTS.next], "próxima"],
+    [[LESSON_SHORTCUTS.fullscreen], "tela cheia"],
+    [[LESSON_SHORTCUTS.focus], "modo foco"],
   ];
+  if (video) {
+    items.push(
+      [[LESSON_SHORTCUTS.playPause], "play/pausa"],
+      [[LESSON_SHORTCUTS.back, LESSON_SHORTCUTS.forward], "−10/+10 s"],
+      [[LESSON_SHORTCUTS.slower, LESSON_SHORTCUTS.faster], "velocidade"],
+      [[LESSON_SHORTCUTS.miniPlayer], "mini player"],
+    );
+  }
   return (
     <div className="hidden flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground sm:flex">
       <span className="sr-only">Atalhos de teclado:</span>
-      {items.map(([key, label]) => (
-        <span key={key} className="flex items-center gap-1.5">
-          <Kbd>{key.toUpperCase()}</Kbd> {label}
+      {items.map(([keys, label]) => (
+        <span key={label} className="flex items-center gap-1.5">
+          {keys.map((key) => (
+            <Kbd key={key}>{key.toUpperCase()}</Kbd>
+          ))}{" "}
+          {label}
         </span>
       ))}
-      <span>Depois de clicar no vídeo, clique fora dele para usar os atalhos.</span>
+      {!video && <span>Depois de clicar no vídeo, clique fora dele para usar os atalhos.</span>}
     </div>
   );
+}
+
+/** "?t=750" (seconds) and "?autoplay=1" from the address, as the lesson opens. */
+function readLaunch(params: URLSearchParams) {
+  const t = Number(params.get("t"));
+  return {
+    seconds: Number.isFinite(t) && t > 0 ? Math.floor(t) : null,
+    autoplay: params.get("autoplay") === "1",
+    fromUrl: params.has("t") || params.has("autoplay"),
+  };
 }
 
 function MissingInDrive({ driveUrl }: { driveUrl: string }) {
@@ -518,7 +651,7 @@ function useFocusMode(): [boolean, () => void] {
 
 function OutlineSkeleton() {
   return (
-    <div className="grid gap-3 p-4" aria-busy="true" aria-label="Carregando aulas">
+    <div className="grid gap-3 p-4" role="status" aria-busy="true" aria-label="Carregando aulas">
       <Skeleton className="h-5 w-3/4" />
       <Skeleton className="h-1.5 w-full" />
       {Array.from({ length: 6 }, (_, index) => (
@@ -532,6 +665,7 @@ function PlayerSkeleton() {
   return (
     <div
       className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]"
+      role="status"
       aria-busy="true"
       aria-label="Carregando aula"
     >

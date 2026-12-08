@@ -8,7 +8,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { plural } from "@/lib/format";
+import { formatClock, plural } from "@/lib/format";
 import { driveAtTime } from "@/lib/timestamps";
 import { cn } from "@/lib/utils";
 
@@ -22,10 +22,21 @@ type Props = {
   /** Drive viewer of the lesson video: "[12:30]" in the preview opens it at that moment. */
   driveUrl?: string;
   googleEmail?: string | null;
+  /** Jump to a "[12:30]" in the page's own player; false (Drive embed): open the Drive. */
+  onTimestamp?: (seconds: number) => boolean;
+  /** Where the video is in the page's own player (null with the Drive embed). */
+  getCurrentTime?: () => number | null;
 };
 
 /** The lesson's markdown note: write/preview tabs, autosave with debounce. */
-export function NoteEditor({ lessonId, courseId, driveUrl, googleEmail }: Props) {
+export function NoteEditor({
+  lessonId,
+  courseId,
+  driveUrl,
+  googleEmail,
+  onTimestamp,
+  getCurrentTime,
+}: Props) {
   const { data, isPending, isError, refetch } = useNote(lessonId);
 
   return (
@@ -56,6 +67,8 @@ export function NoteEditor({ lessonId, courseId, driveUrl, googleEmail }: Props)
           courseId={courseId}
           driveUrl={driveUrl}
           googleEmail={googleEmail}
+          onTimestamp={onTimestamp}
+          getCurrentTime={getCurrentTime}
           initial={data}
         />
       )}
@@ -70,6 +83,8 @@ function LoadedEditor({
   courseId,
   driveUrl,
   googleEmail,
+  onTimestamp,
+  getCurrentTime,
   initial,
 }: Props & { initial: Note }) {
   const queryClient = useQueryClient();
@@ -118,14 +133,20 @@ function LoadedEditor({
     timer.current = window.setTimeout(saveNow, AUTOSAVE_DELAY_MS);
   };
 
-  /** Inserts "[00:00] " at the cursor with "00:00" selected, ready to type the time. */
+  /** Inserts the video's current time ("[12:30] ") at the cursor. With the Drive embed (no
+   *  time available): "[00:00] " with "00:00" selected, ready to type the time. */
   const insertTimestamp = () => {
     const textarea = textareaRef.current;
     if (!textarea) return;
     const { selectionStart: start, selectionEnd: end } = textarea;
     textarea.focus();
-    textarea.setRangeText("[00:00] ", start, end, "end");
-    textarea.setSelectionRange(start + 1, start + 6);
+    const now = getCurrentTime?.();
+    if (now != null) {
+      textarea.setRangeText(`[${formatClock(now)}] `, start, end, "end");
+    } else {
+      textarea.setRangeText("[00:00] ", start, end, "end");
+      textarea.setSelectionRange(start + 1, start + 6);
+    }
     onChange(textarea.value);
   };
 
@@ -196,7 +217,7 @@ function LoadedEditor({
               size="sm"
               onClick={insertTimestamp}
               className="ml-auto text-muted-foreground max-sm:h-10"
-              title="Insere [00:00] para você digitar o tempo do vídeo"
+              title="Insere o tempo atual do vídeo, como [12:30], para voltar a esse ponto depois"
             >
               <Clock aria-hidden /> Minutagem
             </Button>
@@ -250,6 +271,7 @@ function LoadedEditor({
                 timestampHref={
                   driveUrl ? (seconds) => driveAtTime(driveUrl, seconds, googleEmail) : undefined
                 }
+                onTimestamp={driveUrl ? onTimestamp : undefined}
               >
                 {content}
               </Markdown>

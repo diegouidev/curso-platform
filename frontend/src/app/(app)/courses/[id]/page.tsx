@@ -281,7 +281,7 @@ function JobFinishedToast({ course }: { course: CourseDetail }) {
 
 function CourseSkeleton() {
   return (
-    <div className="grid gap-8" aria-busy="true" aria-label="Carregando curso">
+    <div className="grid gap-8" role="status" aria-busy="true" aria-label="Carregando curso">
       <div className="grid gap-2">
         <Skeleton className="h-4 w-20" />
         <Skeleton className="h-8 w-2/3" />

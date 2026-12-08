@@ -20,6 +20,7 @@ export function CompletionSettingsCard() {
   const update = useUpdatePreferences();
   const switchId = useId();
   const selectId = useId();
+  const autoplayId = useId();
 
   const save = (patch: Partial<StudyPreferences>) =>
     update.mutate(patch, {
@@ -32,9 +33,9 @@ export function CompletionSettingsCard() {
       <CardHeader>
         <CardTitle>Conclusão automática</CardTitle>
         <CardDescription>
-          O Drive não informa quanto do vídeo você assistiu. Por isso a plataforma conta o tempo com
-          a aba da aula aberta e visível, e sugere marcar a aula como concluída. Ela nunca marca
-          sozinha.
+          No player do Drive a plataforma não sabe quanto do vídeo você assistiu. Por isso ela conta
+          o tempo com a aba da aula aberta e visível, e sugere marcar a aula como concluída. No
+          player da plataforma, o fim do vídeo também conta.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -90,6 +91,23 @@ export function CompletionSettingsCard() {
             <p className="text-xs text-muted-foreground">
               Vale só para aulas cuja duração o Drive informa.
             </p>
+            <div className="grid gap-1 border-t pt-4">
+              <div className="flex items-center justify-between gap-4">
+                <Label htmlFor={autoplayId} className="leading-snug font-normal">
+                  Ao terminar o vídeo, seguir para a próxima aula
+                </Label>
+                <Switch
+                  id={autoplayId}
+                  checked={data.autoplay_next}
+                  disabled={update.isPending}
+                  onCheckedChange={(checked) => save({ autoplay_next: checked })}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                No player da plataforma: uma contagem de 5 segundos, que você pode cancelar, marca a
+                aula como concluída e abre a próxima. Desligado, o fim do vídeo só mostra os botões.
+              </p>
+            </div>
           </div>
         )}
       </CardContent>

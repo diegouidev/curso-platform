@@ -8,7 +8,8 @@ export function timestampSeconds(text: string): number {
 
 /**
  * The Drive viewer at a given second (`?t=750s`), in the connected Google account. The
- * embedded player doesn't reliably honor a start time, so timestamps open the Drive tab.
+ * embedded Drive player doesn't reliably honor a start time, so with it timestamps open the
+ * Drive tab; the app's own player jumps there instead.
  */
 export function driveAtTime(driveUrl: string, seconds: number, email?: string | null): string {
   const url = new URL(driveUrl);

@@ -1,4 +1,8 @@
+"use client";
+
 import { Clock } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, type MouseEvent } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -22,11 +26,12 @@ function remarkTimestamps(options: { href: (seconds: number) => string }) {
     for (const match of text.matchAll(TIMESTAMP_PATTERN)) {
       const start = match.index ?? 0;
       if (start > last) nodes.push({ type: "text", value: text.slice(last, start) });
+      const seconds = timestampSeconds(match[1] ?? "");
       nodes.push({
         type: "link",
-        url: options.href(timestampSeconds(match[1] ?? "")),
+        url: options.href(seconds),
         children: [{ type: "text", value: match[1] ?? "" }],
-        data: { hProperties: { "data-timestamp": "true" } },
+        data: { hProperties: { "data-timestamp": "true", "data-seconds": String(seconds) } },
       });
       last = start + match[0].length;
     }
@@ -70,42 +75,94 @@ function remarkSoftBreaks() {
   return (tree: MdNode) => walk(tree);
 }
 
-const components: Components = {
-  // Notes may link out (docs, repos); never navigate away from the player.
-  a: ({ node: _node, children, ...props }) =>
-    "data-timestamp" in props ? (
-      <a
-        {...props}
-        target="_blank"
-        rel="noreferrer"
-        title="Abrir o vídeo no Drive neste ponto"
-        className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 align-baseline text-[0.85em] font-medium text-foreground tabular-nums no-underline hover:bg-muted/70"
-      >
-        <Clock className="size-3" aria-hidden />
-        {children}
-      </a>
-    ) : (
-      <a {...props} target="_blank" rel="noreferrer">
-        {children}
-      </a>
-    ),
-};
+const TIMESTAMP_CLASSES =
+  "inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 align-baseline text-[0.85em] font-medium text-foreground tabular-nums no-underline hover:bg-muted/70";
+
+function plainClick(event: MouseEvent): boolean {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+/**
+ * Links in a note. Notes may link out (docs, repos): those never navigate away from the
+ * player. A timestamp jumps in the page's own player when `onTimestamp` handles it; an app
+ * path (the notebook links to the lesson at that moment) opens in this tab; a Drive link
+ * in a new one.
+ */
+function makeComponents(onTimestamp?: (seconds: number) => boolean): Components {
+  return {
+    a: ({ node: _node, children, href = "", ...props }) => {
+      if (!("data-timestamp" in props)) {
+        return (
+          <a {...props} href={href} target="_blank" rel="noreferrer">
+            {children}
+          </a>
+        );
+      }
+      const seconds = Number((props as Record<string, string>)["data-seconds"]);
+      const content = (
+        <>
+          <Clock className="size-3" aria-hidden />
+          {children}
+        </>
+      );
+      if (href.startsWith("/")) {
+        return (
+          <Link
+            {...props}
+            href={href}
+            title="Abrir a aula neste ponto do vídeo"
+            className={TIMESTAMP_CLASSES}
+          >
+            {content}
+          </Link>
+        );
+      }
+      return (
+        <a
+          {...props}
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          title={onTimestamp ? "Ir para este ponto do vídeo" : "Abrir o vídeo no Drive neste ponto"}
+          onClick={(event) => {
+            if (onTimestamp && plainClick(event) && onTimestamp(seconds)) event.preventDefault();
+          }}
+          className={TIMESTAMP_CLASSES}
+        >
+          {content}
+        </a>
+      );
+    },
+  };
+}
 
 /**
  * Renders the user's own markdown (GFM: tables, task lists, strikethrough). Raw HTML is not
  * rendered (react-markdown escapes it), so a note can't inject markup. Single line breaks are
- * kept. With `timestampHref`,
- * "[12:30]" becomes a link to that moment of the video.
+ * kept. With `timestampHref`, "[12:30]" becomes a link to that moment of the video; with
+ * `onTimestamp` too, a click jumps there in the page's player (when it returns true).
  */
 export function Markdown({
   children,
   className,
   timestampHref,
+  onTimestamp,
 }: {
   children: string;
   className?: string;
   timestampHref?: (seconds: number) => string;
+  onTimestamp?: (seconds: number) => boolean;
 }) {
+  // Stable components while the handler changes identity on every render of the page.
+  const handler = useRef(onTimestamp);
+  useEffect(() => {
+    handler.current = onTimestamp;
+  });
+  const handles = onTimestamp !== undefined;
+  const components = useMemo(
+    () => makeComponents(handles ? (seconds) => handler.current?.(seconds) ?? false : undefined),
+    [handles],
+  );
   const plugins: Plugin[] = [remarkGfm, remarkSoftBreaks as unknown as Plugin];
   if (timestampHref) {
     plugins.push([remarkTimestamps, { href: timestampHref }] as unknown as Plugin);
