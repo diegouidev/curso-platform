@@ -2,7 +2,8 @@
 
 A plataforma lê o Drive **com a sua própria conta Google**, usando somente o escopo
 `https://www.googleapis.com/auth/drive.readonly`. Ela não usa service account, nunca
-escreve no Drive e não baixa vídeos.
+escreve no Drive e não guarda cópia dos vídeos: o player lê do Drive só o trecho que está
+tocando e repassa direto para o navegador.
 
 Para isso, você precisa criar uma credencial OAuth no Google Cloud. Faz isso uma vez só e
 leva uns 10 minutos.
@@ -89,8 +90,9 @@ está no `.gitignore`.
 3. Vai aparecer a tela "O Google não verificou este app". Isso é esperado, porque o app
    é seu e não passou pela verificação pública. Clique em **Continuar**.
 4. Confirme a permissão **"Ver e baixar todos os seus arquivos do Google Drive"**. Esse é
-   o texto padrão do Google para o escopo `drive.readonly`: o app não baixa nada, só lê
-   nomes e a estrutura das pastas. **Deixe a caixa marcada**; sem ela, a conexão é recusada.
+   o texto padrão do Google para o escopo `drive.readonly`: o app lê nomes e a estrutura das
+   pastas e, para o player, os trechos do vídeo que você está assistindo (sem guardar nada).
+   **Deixe a caixa marcada**; sem ela, a conexão é recusada.
 5. Você volta para a plataforma com a conta conectada.
 
 ---
@@ -134,4 +136,4 @@ https://myaccount.google.com/connections.
 | "A Google Drive API não está ativada" | Pule de volta ao passo 2. |
 | "A permissão de leitura do Google Drive não foi concedida" | A caixa do Drive foi desmarcada na tela de consentimento. Conecte de novo e deixe-a marcada. |
 | "Pasta não encontrada" ao importar | A conta conectada não tem acesso à pasta, ou o link está errado. Confira o e-mail mostrado em Configurações. |
-| O vídeo não abre no player | O player usa o embed do Drive, que depende da conta logada **no navegador**, não da conta conectada aqui. Entre no Google com a conta que tem acesso. |
+| O vídeo não abre no player do Drive | O embed do Drive (usado para `.mkv` e como plano B) depende da conta logada **no navegador**, não da conta conectada aqui. Entre no Google com a conta que tem acesso. |

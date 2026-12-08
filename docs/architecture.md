@@ -7,8 +7,9 @@ Plataforma pessoal de estudo sobre vídeos hospedados no Google Drive de terceir
 
 ```
 Navegador ──► Next.js :3000 ──(rewrite /api/*)──► Django/DRF :8000 ──► SQLite (volume)
-   │                                                     │
-   └── iframe drive.google.com/file/d/<id>/preview       └──► Google Drive API (drive.readonly)
+   │  <video> ◄─ /api/lessons/<id>/video (trechos) ◄─────┤
+   │                                                     └──► Google Drive API (drive.readonly)
+   └── iframe drive.google.com/file/d/<id>/preview (.mkv e afins, ou plano B do player)
 ```
 
 ## Decisões
@@ -82,8 +83,9 @@ versionados para que o frontend compile sem o backend rodando. Para regenerar:
 ### 7. Content Security Policy
 
 Definida em `next.config.ts`. Pontos principais: `frame-src https://drive.google.com
-https://docs.google.com` (player e preview de anexos), `frame-ancestors 'none'` e
-`connect-src 'self'`. `script-src` precisa de `'unsafe-inline'` por causa dos scripts
+https://docs.google.com` (embed do Drive e preview de anexos), `frame-ancestors 'none'` e
+`connect-src 'self'`. O `<video>` do player lê de `/api`, mesma origem: o `default-src 'self'`
+já cobre o `media-src`. `script-src` precisa de `'unsafe-inline'` por causa dos scripts
 de bootstrap do Next. Se for preciso endurecer, a evolução natural é usar nonce.
 
 ### 8. Dependências
@@ -118,8 +120,13 @@ de bootstrap do Next. Se for preciso endurecer, a evolução natural é usar non
 
 ### 10. Cliente do Drive somente leitura
 
-`apps/drive/client.py` é o **único** módulo que importa `googleapiclient`, e só expõe
-`files.list`, `files.get` (metadados) e `about.get`. Retentativas:
+`apps/drive/client.py` é o **único** módulo que fala com a Drive API. Expõe `files.list`,
+`files.get` (metadados), `about.get` e uma única leitura de conteúdo, `open_media`: um trecho
+(`Range`) de um vídeo de aula, repassado ao player e nunca gravado (decisão 17). Um teste
+(`test_readonly_guard.py`) falha se surgir qualquer método de escrita, outro pedido
+`alt=media`, abertura ou escrita de arquivo no cliente, ou outro módulo pedindo conteúdo ao
+Drive. Escrever continua impossível de qualquer forma: o escopo é `drive.readonly`.
+Retentativas dos metadados:
 
 | Situação | Ação |
 | --- | --- |
@@ -168,8 +175,11 @@ de bootstrap do Next. Se for preciso endurecer, a evolução natural é usar non
 
 ### 12. Player e progresso (Fase 4)
 
-- **Player:** iframe do embed oficial (`/file/d/<id>/preview`), 16:9, `allow="autoplay;
-  fullscreen"`. O vídeo nunca passa pelo backend. O iframe é de outra origem, então o
+- **Player:** desde a Fase 9 o padrão é o player da plataforma (decisão 17). O que segue
+  sobre o embed vale para quando ele é usado (formato que o navegador não toca, plano B ou
+  escolha do usuário).
+- **Embed do Drive:** iframe do embed oficial (`/file/d/<id>/preview`), `allow="autoplay;
+  fullscreen; picture-in-picture"`. O iframe é de outra origem, então o
   evento `load` dispara mesmo quando o Google mostra erro ou tela de login: **não dá para
   saber se o vídeo carregou**. Por isso o link "O vídeo não carrega?" fica sempre visível
   e vira um alerta se o `load` não acontecer em 20 s. A ajuda cobre conta errada, várias
@@ -223,9 +233,12 @@ de bootstrap do Next. Se for preciso endurecer, a evolução natural é usar non
   concluída do curso mais recente. Cursos arquivados ficam de fora, a menos que sejam
   pedidos explicitamente.
 - **Atalhos:** `M` concluir/desfazer, `N` próxima, `P` anterior, `F` tela cheia (ver
-  acima), `S` modo foco. São ignorados ao digitar, com
-  Ctrl/Alt/Meta e dentro de diálogos. Limitação: depois de clicar no vídeo, o foco fica
-  dentro do iframe do Drive e as teclas vão para o player do Google.
+  acima), `S` modo foco; no player da plataforma também `K`/Espaço, `J`/`L` (±10 s), setas
+  (±5 s), `<`/`>` (velocidade) e `I` (mini player). São ignorados ao digitar, com
+  Ctrl/Alt/Meta e dentro de diálogos; Espaço num botão focado aciona o botão, e as teclas que
+  os controles do próprio `<video>` já tratam (Espaço, setas) ficam com ele quando ele tem o
+  foco. Limitação do embed: depois de clicar no vídeo, o foco fica dentro do iframe do Drive
+  e as teclas vão para o player do Google.
 - **Modo foco** (sidebar escondida) é lembrado no `localStorage`. No celular, a lista de
   aulas vira uma gaveta (`Sheet`).
 
@@ -309,6 +322,10 @@ de bootstrap do Next. Se for preciso endurecer, a evolução natural é usar non
   teste do backend garante isso.
 - **No navegador**, o embed do Drive e os previews do Docs são substituídos por uma página
   simulada (`page.route`): não há sessão do Google no teste.
+- **Vídeo de verdade no player:** o Drive simulado também responde aos trechos de vídeo
+  (`media_transport`), servindo `apps/e2e/sample.webm` (30 s de padrão de teste, VP9, ~110 KB;
+  WebM porque o Chromium do Playwright não tem H.264). "Aula 2" é `.mkv` (vai direto para o
+  embed) e "Extras - Bônus" tem bytes que não decodificam (cobre a troca automática).
 - **Cada teste começa do zero** (reset + login pela API, que grava o cookie de refresh no
   contexto do navegador). Os testes rodam em série, porque compartilham um banco.
 - **Tempo controlado:** a sugestão de conclusão é testada com `page.clock`, avançando 40 s
@@ -316,7 +333,7 @@ de bootstrap do Next. Se for preciso endurecer, a evolução natural é usar non
   resposta do servidor ficavam fora da conta; o hook passou a somá-los.
 - **Acessibilidade:** axe-core (WCAG 2.0/2.1 A e AA) em login, dashboard, curso, player,
   organização, configurações e busca, nos temas claro e escuro. O iframe do Drive fica de
-  fora (conteúdo de terceiros).
+  fora (conteúdo de terceiros); o `<video>` do player da plataforma entra.
 - **Celular** (projeto `mobile`, Pixel 7): sem rolagem horizontal nas telas principais, e a
   lista de aulas abre como gaveta e fecha ao escolher uma aula.
 - **Regressão da sidebar:** um teste verifica que o vídeo nunca invade a coluna da lista.
@@ -349,9 +366,11 @@ de bootstrap do Next. Se for preciso endurecer, a evolução natural é usar non
   com quatro botões; "Errei" mantém o cartão para hoje e a tela o devolve ao fim da fila. A
   fila da sessão é fixada ao abrir a página, para um refetch não reembaralhar.
 - **Minutagem**: `[mm:ss]` ou `[h:mm:ss]` no texto (fora de código e de links) vira link por um
-  plugin remark. O link abre o **visualizador** do Drive com `?t=<segundos>s`: o embed
-  `/preview` não respeita um tempo inicial de forma confiável, e recarregar o player levaria o
-  vídeo de volta ao início.
+  plugin remark. No player da plataforma o clique pula para o ponto ali mesmo, e o botão
+  "Minutagem" insere o tempo atual do vídeo; no caderno o link abre a aula com `?t=`. Com o
+  embed, o link abre o **visualizador** do Drive com `?t=<segundos>s`: o `/preview` não
+  respeita um tempo inicial de forma confiável, e recarregar o player levaria o vídeo de volta
+  ao início.
 - **Aulas novas**: `Course.new_lessons_seen_at` é gravado quando a primeira importação termina
   (e pela migração, nos cursos existentes). Uma aula criada depois disso e nunca aberta é
   "nova"; abrir a aula ou "Marcar como vistas" tira a marca.
@@ -379,3 +398,56 @@ de bootstrap do Next. Se for preciso endurecer, a evolução natural é usar non
   (`viewport-fit=cover`). Campos de texto usam 16 px no celular (o Safari do iPhone dá zoom
   em fontes menores), botões e linhas de lista têm pelo menos 40–44 px de altura, os diálogos
   rolam quando não cabem na tela e o card "Continuar" fica compacto.
+
+### 17. Player da plataforma (Fase 9)
+
+O embed do Drive não deixa a página controlar nada (velocidade, posição, fim do vídeo) e, no
+celular, desenha controles cortados ou embaralhados. O player passou a ser um `<video>` com os
+controles do próprio navegador (no iPhone, os do iOS), alimentado pela API.
+
+- **Trechos, não cópias** (`GET /api/lessons/{id}/video`, `courses/video.py`): o navegador
+  pede um `Range`; o backend pede o mesmo trecho ao Drive (`files.get?alt=media`, com
+  `Range` e `Accept-Encoding: identity`) e repassa o corpo enquanto ele chega
+  (`StreamingHttpResponse`). Nada vai para disco. Quando o navegador desiste (um pulo no
+  vídeo), o Django fecha o gerador e a conexão com o Drive é liberada.
+- **Trechos de no máximo 8 MiB:** o Chrome começa com `bytes=0-` (o arquivo inteiro). Repassar
+  isso prenderia uma thread do gunicorn pelo vídeo todo enquanto o navegador só guarda alguns
+  segundos. Uma resposta menor que o pedido é HTTP normal (o `Content-Range` diz o que foi
+  enviado) e o player pede o trecho seguinte. Isso também mantém cada requisição curta para o
+  proxy do Next e o túnel da Cloudflare.
+- **Autenticação pelo cookie de refresh**, como nas capas: o `<video>` não envia o access token
+  que fica em memória. O cookie gira a cada refresh (a cada ~5 min com a aba aberta); um trecho
+  pedido exatamente nesse instante recebe 401. Por isso o player **reconstrói o `<video>` no
+  ponto onde parou** quando um erro acontece depois de o vídeo ter carregado (até 5 vezes por
+  visita); erros na Drive API passam pelo mesmo caminho.
+- **Quando o player da plataforma não é usado:** `stream_url` vem `null` para formatos que os
+  navegadores não tocam (só `video/mp4`, `x-m4v`, `webm` e `quicktime` entram), sem Google
+  conectado ou com reconexão pendente: a aula abre direto no embed. Se o vídeo nunca chegou a
+  carregar (codec que o navegador não tem, download bloqueado pelo dono do arquivo, cota de
+  download do Drive), a página **troca sozinha para o embed** e avisa, com "Tentar de novo".
+  O motivo fica no log do backend (`Drive video <id>: HTTP 403 cannotDownloadFile`). Se
+  passar de 20 s sem carregar, aparece sobre o vídeo o botão "Usar o player do Drive", que
+  também fica sempre disponível abaixo do player.
+- **Retomar:** o heartbeat leva `position` (segundos no vídeo) quando ela mudou, inclusive com
+  a aba escondida (mini player), e na pausa sai um heartbeat na hora; no fechamento da aba, o
+  `keepalive` de sempre. Ao abrir a aula, a posição salva é usada se estiver entre 5 s e 10 s
+  antes do fim, com o aviso "Retomado de 10:13 · Recomeçar". `?t=750` (minutagem do caderno)
+  tem prioridade e sai do endereço depois de lido, para um F5 não voltar ao link.
+- **Velocidade** (1x a 2x, botão que cicla e `<`/`>`): guardada por aparelho no `localStorage`
+  e aplicada em todas as aulas. O Safari volta a velocidade para 1 ao carregar uma fonte: uma
+  volta a 1 bem no início, que não foi pedida, recebe a velocidade salva de novo.
+- **Mini player:** Picture-in-Picture padrão, ou o modo de apresentação do Safari no iPhone.
+- **Tela cheia:** a caixa do player (Fullscreen API), para a tela de fim e os avisos
+  continuarem visíveis. No iPhone, sem tela cheia de elementos, abre o player de tela cheia do
+  iOS (`webkitEnterFullscreen`) em vez de esticar a caixa com CSS.
+- **Toque duplo** nas laterais (±10 s) só no iPhone: o Chrome do Android já faz isso nos
+  controles dele, e repetir somaria 20 s.
+- **Fim do vídeo:** uma tela sobre o vídeo conta 5 s, conclui a aula e abre a próxima com
+  `?autoplay=1` (o iOS pode recusar tocar sem um toque; aí fica no play). "Cancelar", "Assistir
+  de novo" e "Fechar" ficam ali. A preferência `autoplay_next` (padrão ligada) troca a contagem
+  por botões. A conclusão automática vale só para esse caso, em que o vídeo chegou ao fim; a
+  sugestão por tempo na página continua igual.
+- **Por que não copiar os vídeos para um storage** (como fazem plataformas que copiam do Drive
+  para um bucket): seria mais rápido para pular no vídeo, mas exigiria job de cópia, bucket e
+  credenciais, e guardaria cópias de conteúdo de terceiros. Repassar trechos entrega a mesma
+  experiência sem infraestrutura nova; um cache pode entrar depois se os pulos ficarem lentos.

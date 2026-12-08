@@ -4,8 +4,11 @@ Plataforma pessoal para assistir aulas que estão num Google Drive de outra pess
 **somente leitura**) e registrar o que o Drive não oferece: aulas concluídas, onde parei,
 tempo de estudo e anotações.
 
-- Os vídeos tocam pelo **player oficial do Drive** (`/file/d/<id>/preview`): nada é baixado,
-  copiado ou alterado no Drive. O acesso usa só o escopo `drive.readonly`.
+- Os vídeos tocam no **player da plataforma**: o backend lê do Drive só o trecho que está
+  tocando e repassa na hora, sem guardar cópia. Velocidade lembrada, retomar de onde parou,
+  mini player, atalhos e próxima aula automática. Formatos que o navegador não toca (`.mkv`)
+  usam o **player oficial do Drive** (`/file/d/<id>/preview`), que também é o plano B.
+- Nada é alterado no Drive: o acesso usa só o escopo `drive.readonly`.
 - Uso pessoal: um único usuário, sem cadastro.
 
 | Parte | Tecnologia | Pasta |
@@ -136,7 +139,8 @@ Abra **http://localhost:3000** no navegador do Windows (o WSL repassa o `localho
 com o usuário criado, vá em **Configuração inicial**, conecte o Google e cole o link da pasta
 do curso.
 
-> O vídeo toca com a sessão do Google **do seu navegador**. Ele precisa estar logado na mesma
+> No player do Drive (vídeos `.mkv` ou quando o player da plataforma não abre o vídeo), o
+> vídeo toca com a sessão do Google **do seu navegador**. Ele precisa estar logado na mesma
 > conta que tem acesso à pasta. Se não carregar, use "O vídeo não carrega?" abaixo do player.
 
 ---
@@ -209,6 +213,7 @@ claro e escuro). Relatório: `e2e/playwright-report/index.html`.
 | Problema | O que fazer |
 | --- | --- |
 | O vídeo não carrega | Navegador logado em outra conta Google, várias contas abertas ou cookies de terceiros bloqueados (Safari). Veja "O vídeo não carrega?" abaixo do player. |
+| A aula abre no player do Drive com o aviso "O vídeo não abriu no player da plataforma" | O motivo fica no log do backend (`docker compose logs backend`, linha `Drive video <id>: HTTP ...`): `cannotDownloadFile` (o dono bloqueou downloads) ou `downloadQuotaExceeded` (cota do Drive). Sem essa linha, o vídeo usa um codec que o navegador não toca. O player do Drive continua funcionando. |
 | Aparece "Reconectar Google" | No modo de teste do Google Cloud o acesso expira a cada 7 dias. Clique em Reconectar ([detalhes](docs/google-oauth.md)). |
 | A importação ficou parada | Se o backend reiniciou no meio, a importação é marcada como interrompida em até 10 minutos. Depois clique em **Sincronizar**. |
 | O lembrete não chega | Em **Configurações → Lembrete diário**, confira os canais e use **Enviar teste**. O serviço `scheduler` precisa estar rodando (`docker compose ps`). |
