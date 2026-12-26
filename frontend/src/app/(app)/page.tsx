@@ -15,6 +15,7 @@ import {
   applyCourseFilter,
   useCourseFilter,
 } from "@/features/courses/course-filters";
+import { LostAccessNotice } from "@/features/courses/folder-access";
 import { ImportCourseDialog } from "@/features/courses/import-course-dialog";
 import { NewLessonsNotice } from "@/features/courses/new-lessons";
 import { useGoogleStatus } from "@/features/google/api";
@@ -90,6 +91,7 @@ export default function DashboardPage() {
         </Card>
       ) : (
         <>
+          <LostAccessNotice courses={courses.data} />
           <NewLessonsNotice courses={courses.data} />
           <ContinueCard />
           <ReviewDueBanner />

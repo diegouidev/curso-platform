@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { FolderAccessCard } from "@/features/courses/folder-access";
 import { GoogleAccountCard } from "@/features/google/google-account-card";
 import { OAuthResultToast } from "@/features/google/oauth-result-toast";
 import { CompletionSettingsCard } from "@/features/lessons/completion-settings-card";
@@ -25,6 +26,7 @@ export default function SettingsPage() {
         </h2>
         <GoogleAccountCard returnTo="/settings" />
         <AutoSyncCard />
+        <FolderAccessCard />
       </section>
       <section aria-labelledby="estudo" className="grid gap-3">
         <h2 id="estudo" className="text-sm font-medium text-muted-foreground">

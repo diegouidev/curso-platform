@@ -7,6 +7,24 @@ import { plural } from "@/lib/format";
 
 import { describeJobStats, isJobActive, type ImportJob } from "./api";
 
+const TITLES: Record<ImportJob["kind"], { active: string; success: string; error: string }> = {
+  import: {
+    active: "Importando do Google Drive…",
+    success: "Importação concluída",
+    error: "A importação falhou",
+  },
+  sync: {
+    active: "Sincronizando com o Google Drive…",
+    success: "Sincronização concluída",
+    error: "A sincronização falhou",
+  },
+  relink: {
+    active: "Lendo a pasta nova do curso…",
+    success: "Pasta do curso trocada",
+    error: "A troca de pasta falhou. O curso continua na pasta anterior.",
+  },
+};
+
 export function ImportJobProgress({ job, className }: { job: ImportJob; className?: string }) {
   const active = isJobActive(job);
 
@@ -30,15 +48,7 @@ export function ImportJobProgress({ job, className }: { job: ImportJob; classNam
       )}
       <div className="grid gap-0.5">
         <p className="font-medium">
-          {active
-            ? job.kind === "import"
-              ? "Importando do Google Drive…"
-              : "Sincronizando com o Google Drive…"
-            : job.status === "success"
-              ? job.kind === "import"
-                ? "Importação concluída"
-                : "Sincronização concluída"
-              : "A importação falhou"}
+          {TITLES[job.kind][active ? "active" : job.status === "success" ? "success" : "error"]}
         </p>
         <p className="text-muted-foreground">
           {job.status === "error"

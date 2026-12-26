@@ -130,7 +130,8 @@ export function ImportCourseForm({ onImported, disabled, autoFocus }: Props) {
   );
 }
 
-function ImportError({ id, error }: { id: string; error: ApiError }) {
+/** A failed import/relink request: Google problems, folder already imported, bad link. */
+export function ImportError({ id, error }: { id: string; error: ApiError }) {
   const body = error.body as { course_id?: number } | undefined;
   return (
     <p id={id} role="alert" className="text-sm text-destructive">

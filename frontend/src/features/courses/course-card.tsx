@@ -1,4 +1,4 @@
-import { BookOpen, Clock, Loader2, Sparkles, Target } from "lucide-react";
+import { BookOpen, Clock, FolderX, Loader2, Sparkles, Target } from "lucide-react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +34,10 @@ export function CourseCard({ course }: { course: Course }) {
         {importing ? (
           <Badge variant="secondary" className="absolute top-3 left-3 gap-1">
             <Loader2 className="size-3 animate-spin" /> Importando
+          </Badge>
+        ) : course.folder_access_lost_at ? (
+          <Badge variant="destructive" className="absolute top-3 left-3 gap-1">
+            <FolderX className="size-3" aria-hidden /> Sem acesso à pasta
           </Badge>
         ) : (
           course.new_lessons > 0 && (

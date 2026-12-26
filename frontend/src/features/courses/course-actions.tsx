@@ -4,6 +4,7 @@ import {
   Archive,
   ArchiveRestore,
   BookOpen,
+  FolderSync,
   ImageUp,
   ListOrdered,
   Loader2,
@@ -39,13 +40,15 @@ import { useCourseThumbnail } from "@/features/organize/api";
 import { ApiError } from "@/lib/api/client";
 
 import { useCourses, useUpdateCourse, type CourseDetail } from "./api";
+import { RelinkCourseDialog } from "./folder-access";
 import { TagInput } from "./tags";
 
 const MAX_COVER_BYTES = 5 * 1024 * 1024;
 
-/** "More actions" menu of the course page: edit, organize, archive. */
+/** "More actions" menu of the course page: edit, organize, change the folder, archive. */
 export function CourseActions({ course }: { course: CourseDetail }) {
   const [editing, setEditing] = useState(false);
+  const [relinking, setRelinking] = useState(false);
   const update = useUpdateCourse(course.id);
 
   const setArchived = (archived: boolean) =>
@@ -89,6 +92,9 @@ export function CourseActions({ course }: { course: CourseDetail }) {
               <NotebookText /> Caderno de anotações
             </Link>
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setRelinking(true)}>
+            <FolderSync /> Trocar pasta do Drive
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setArchived(!course.is_archived)}>
             {course.is_archived ? <ArchiveRestore /> : <Archive />}
@@ -105,6 +111,7 @@ export function CourseActions({ course }: { course: CourseDetail }) {
           {editing && <EditCourseForm course={course} onDone={() => setEditing(false)} />}
         </DialogContent>
       </Dialog>
+      <RelinkCourseDialog course={course} open={relinking} onOpenChange={setRelinking} />
     </>
   );
 }

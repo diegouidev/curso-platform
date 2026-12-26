@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ import {
   type CourseDetail,
 } from "@/features/courses/api";
 import { CourseActions } from "@/features/courses/course-actions";
+import { CourseAccessNotice, RelinkCourseDialog } from "@/features/courses/folder-access";
 import { CourseRecapCard } from "@/features/courses/course-recap";
 import { ImportJobProgress } from "@/features/courses/import-job-progress";
 import { ModuleList, summarizeModules } from "@/features/courses/module-list";
@@ -73,6 +74,7 @@ export default function CoursePage() {
 
 function CourseView({ course }: { course: CourseDetail }) {
   const { progress, latest_job: job } = course;
+  const [relinking, setRelinking] = useState(false);
   const syncing = isJobActive(job);
   const hasLessons = course.modules.some((module) => module.lessons.length > 0);
   const hiddenCount =
@@ -133,6 +135,11 @@ function CourseView({ course }: { course: CourseDetail }) {
       </div>
 
       {job && (syncing || job.status === "error") && <ImportJobProgress job={job} />}
+
+      {course.folder_access_lost_at && (
+        <CourseAccessNotice course={course} onRelink={() => setRelinking(true)} />
+      )}
+      <RelinkCourseDialog course={course} open={relinking} onOpenChange={setRelinking} />
 
       {course.new_lessons > 0 && <NewLessonsNotice course={course} />}
 

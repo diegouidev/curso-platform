@@ -13,6 +13,7 @@ export type Progress = components["schemas"]["Progress"];
 export type CoursePlan = components["schemas"]["CoursePlan"];
 export type CourseRecap = components["schemas"]["CourseRecap"];
 export type Notebook = components["schemas"]["Notebook"];
+export type AccessCheck = components["schemas"]["AccessCheck"];
 
 export const courseKeys = {
   all: ["courses"] as const,
@@ -72,6 +73,25 @@ export function useSyncCourse(id: number) {
   });
 }
 
+/** Points the course at another Drive folder; a relink job reads it in the background. */
+export function useRelinkCourse(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (folder: string) =>
+      unwrap(api.POST("/api/courses/{id}/relink", { params: { path: { id } }, body: { folder } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: courseKeys.all }),
+  });
+}
+
+/** Checks right away which course folders still open (the daily sync does it too). */
+export function useCheckAccess() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/courses/check-access")),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: courseKeys.all }),
+  });
+}
+
 /** Dismisses the "new lessons" notice of a course. */
 export function useMarkSeen(id: number) {
   const queryClient = useQueryClient();
@@ -118,10 +138,29 @@ export function describeJobStats(job: ImportJob): string {
   const s = job.stats;
   if (!s) return "";
   const parts: string[] = [];
+  const relinked = s.lessons_relinked ?? 0;
+  if (relinked) {
+    parts.push(
+      job.kind === "relink"
+        ? `${relinked} aula(s) reconhecida(s) na pasta nova, com o progresso`
+        : `${relinked} aula(s) com arquivo novo no Drive, progresso mantido`,
+    );
+  }
   if (s.lessons_created) parts.push(`${s.lessons_created} aula(s) nova(s)`);
   if (s.lessons_updated) parts.push(`${s.lessons_updated} atualizada(s)`);
   if (s.lessons_restored) parts.push(`${s.lessons_restored} de volta ao Drive`);
   if (s.lessons_missing) parts.push(`${s.lessons_missing} não encontrada(s) no Drive`);
   if (s.modules_created) parts.push(`${s.modules_created} módulo(s) novo(s)`);
+  if (job.kind === "relink") return parts.length ? parts.join(" · ") : "Pasta trocada.";
   return parts.length ? parts.join(" · ") : "Nenhuma mudança no Drive.";
+}
+
+/** "Todas as 5 pastas abrem." / "2 de 5 cursos sem acesso à pasta." */
+export function describeAccessCheck({ checked, lost }: AccessCheck): string {
+  if (!lost.length) {
+    return checked === 1
+      ? "A pasta do curso abre normalmente."
+      : `Todas as ${checked} pastas abrem.`;
+  }
+  return `${lost.length} de ${checked} ${checked === 1 ? "curso" : "cursos"} sem acesso à pasta.`;
 }
