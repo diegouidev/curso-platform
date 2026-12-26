@@ -12,6 +12,7 @@ from rest_framework import status
 from apps.core.exceptions import AppError
 from apps.drive.client import drive_client
 
+from . import access
 from .models import Course, ImportJob
 from .scanner import scan_course
 from .sync import apply_scan
@@ -25,7 +26,15 @@ class JobAlreadyRunning(AppError):
     message = "Já existe uma importação em andamento para este curso."
 
 
-def create_job(course: Course, kind: str) -> ImportJob:
+class FolderInUse(AppError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "course_exists"
+    message = "Esta pasta já é de outro curso da plataforma."
+
+
+def create_job(course: Course, kind: str, *, folder_id: str = "") -> ImportJob:
+    """`folder_id`: for a relink, the folder to scan instead of the course's own. The
+    course only switches to it when the scan succeeds."""
     with transaction.atomic():
         for job in course.import_jobs.filter(
             status__in=[ImportJob.Status.PENDING, ImportJob.Status.RUNNING]
@@ -33,7 +42,7 @@ def create_job(course: Course, kind: str) -> ImportJob:
             job.fail_if_stale()
             if job.is_active:
                 raise JobAlreadyRunning()
-        return ImportJob.objects.create(course=course, kind=kind)
+        return ImportJob.objects.create(course=course, kind=kind, folder_id=folder_id)
 
 
 def start_job(job: ImportJob) -> None:
@@ -63,10 +72,17 @@ def run_job(job_id: int) -> None:
 
     try:
         with drive_client() as (_, client):
-            scan = scan_course(client, job.course.drive_folder_id, on_progress=on_progress)
+            folder_id = job.folder_id or job.course.drive_folder_id
+            scan = scan_course(client, folder_id, on_progress=on_progress)
+        taken = Course.objects.filter(drive_folder_id=scan.root_id).exclude(pk=job.course_id)
+        if taken.exists():  # imported as another course while this job ran
+            raise FolderInUse()
         stats = apply_scan(job.course, scan)
     except AppError as exc:
         logger.info("Import job %s failed: %s", job_id, exc.code)
+        if exc.code in access.LOST_CODES and not job.folder_id:
+            # The course's own folder (not a relink target) is gone or no longer shared.
+            access.mark_lost(job.course_id)
         _finish(job_id, ImportJob.Status.ERROR, error_code=exc.code, error_message=exc.message)
     except Exception:
         logger.exception("Import job %s crashed", job_id)

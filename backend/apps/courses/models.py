@@ -40,6 +40,12 @@ class Course(models.Model):
     # Lessons created after this (by a sync) and never opened are shown as "new". Set when
     # the first import finishes and again when the user dismisses the "new lessons" notice.
     new_lessons_seen_at = models.DateTimeField(null=True, blank=True)
+    folder_access_lost_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the Drive folder was found unreadable (deleted, or no longer shared "
+        "with the connected account). Cleared once it reads again. See courses/access.py.",
+    )
 
     class Meta:
         ordering = ["is_archived", "-created_at"]
@@ -230,6 +236,7 @@ class ImportJob(models.Model):
     class Kind(models.TextChoices):
         IMPORT = "import", "Importação"
         SYNC = "sync", "Sincronização"
+        RELINK = "relink", "Troca de pasta"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Na fila"
@@ -242,6 +249,9 @@ class ImportJob(models.Model):
 
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="import_jobs")
     kind = models.CharField(max_length=10, choices=Kind.choices)
+    # Relink: the new Drive folder. The course switches to it when the scan succeeds, so a
+    # failed or wrong link leaves the course as it was.
+    folder_id = models.CharField(max_length=128, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     folders_scanned = models.PositiveIntegerField(default=0)
     files_found = models.PositiveIntegerField(default=0)

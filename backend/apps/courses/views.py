@@ -23,7 +23,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from apps.accounts.authentication import RefreshCookieAuthentication
 from apps.drive.client import drive_client, open_media
 
-from . import backup, cards, jobs, organize, planning, reminders, video
+from . import access, backup, cards, jobs, organize, planning, reminders, video
 from . import progress as study
 from .models import (
     Course,
@@ -47,6 +47,7 @@ from .search import search
 from .serializers import (
     DRIVE_FILE_VIEW_URL,
     THUMBNAIL_FORMATS,
+    AccessCheckSerializer,
     BackupSerializer,
     BackupUploadSerializer,
     ContinueSerializer,
@@ -54,6 +55,7 @@ from .serializers import (
     CourseImportResponseSerializer,
     CourseImportSerializer,
     CourseRecapSerializer,
+    CourseRelinkSerializer,
     CourseSerializer,
     CourseUpdateSerializer,
     HeartbeatSerializer,
@@ -171,6 +173,58 @@ class CourseSyncView(APIView):
         jobs.start_job(job)
         job.refresh_from_db()
         return Response(ImportJobSerializer(job).data, status=status.HTTP_202_ACCEPTED)
+
+
+class CourseRelinkView(APIView):
+    """Points the course at another Drive folder (the old link died, the course was moved
+    or re-shared). A background job scans the new folder and, if it succeeds, switches the
+    course over: lessons are matched by name and place, so progress and notes stay."""
+
+    @extend_schema(
+        request=CourseRelinkSerializer,
+        responses={
+            202: ImportJobSerializer,
+            409: OpenApiResponse(CourseExists, description="Folder is another course's."),
+        },
+        tags=["courses"],
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        course = get_object_or_404(Course, pk=pk)
+        payload = CourseRelinkSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+
+        # Fail fast (bad link, no access, not a folder) before starting anything.
+        with drive_client() as (_, client):
+            root = get_root_folder(client, payload.validated_data["folder"])
+
+        other = Course.objects.filter(drive_folder_id=root.id).exclude(pk=course.pk).first()
+        if other:
+            return Response(
+                {
+                    "detail": f'Esta pasta já é do curso "{other.title}".',
+                    "code": "course_exists",
+                    "course_id": other.pk,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        if root.id == course.drive_folder_id:  # the same folder: a plain sync
+            job = jobs.create_job(course, ImportJob.Kind.SYNC)
+        else:
+            job = jobs.create_job(course, ImportJob.Kind.RELINK, folder_id=root.id)
+        jobs.start_job(job)
+        job.refresh_from_db()
+        return Response(ImportJobSerializer(job).data, status=status.HTTP_202_ACCEPTED)
+
+
+class CourseAccessCheckView(APIView):
+    """Checks right away that every course's Drive folder still opens (the daily sync does
+    it too). Flags the ones that don't and clears the ones that do again."""
+
+    @extend_schema(request=None, responses=AccessCheckSerializer, tags=["courses"])
+    def post(self, request: Request) -> Response:
+        result = access.check_all()
+        return Response(AccessCheckSerializer(result).data)
 
 
 class ImportJobView(APIView):

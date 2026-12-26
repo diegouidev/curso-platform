@@ -66,9 +66,14 @@ def strip_extension(name: str) -> str:
     return _EXTENSION.sub("", name).strip() or name
 
 
+def fold_name(name: str) -> str:
+    """Comparable name: no accents or case, "_" as a space, single spaces."""
+    return _SPACES.sub(" ", _fold(name).replace("_", " ")).strip()
+
+
 def stem_key(name: str) -> str:
     """Comparable base name, used to pair attachments with the video of the same name."""
-    return _SPACES.sub(" ", _fold(strip_extension(name)).replace("_", " ")).strip()
+    return fold_name(strip_extension(name))
 
 
 def clean_title(name: str, *, is_file: bool) -> str:

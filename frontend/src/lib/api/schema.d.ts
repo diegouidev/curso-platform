@@ -166,6 +166,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/courses/{id}/relink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Points the course at another Drive folder (the old link died, the course was moved
+         *     or re-shared). A background job scans the new folder and, if it succeeds, switches the
+         *     course over: lessons are matched by name and place, so progress and notes stay.
+         */
+        post: operations["courses_relink_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/courses/{id}/reset-order": {
         parameters: {
             query?: never;
@@ -209,6 +230,26 @@ export interface paths {
         put: operations["courses_thumbnail_update"];
         post?: never;
         delete: operations["courses_thumbnail_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/courses/check-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Checks right away that every course's Drive folder still opens (the daily sync does
+         *     it too). Flags the ones that don't and clears the ones that do again.
+         */
+        post: operations["courses_check_access_create"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -613,6 +654,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccessCheck: {
+            /** @description Courses whose folder was checked. */
+            checked: number;
+            /** @description Courses whose folder can't be read. */
+            lost: components["schemas"]["CourseRef"][];
+        };
         AccessToken: {
             access: string;
             user: components["schemas"]["User"];
@@ -690,6 +737,11 @@ export interface components {
             readonly target_date: string | null;
             /** @description Lessons added by syncs since the last 'seen', not opened. */
             readonly new_lessons: number;
+            /**
+             * Format: date-time
+             * @description When the Drive folder was found unreadable (deleted, or no longer shared with the connected account). Cleared once it reads again. See courses/access.py.
+             */
+            readonly folder_access_lost_at: string | null;
             readonly progress: components["schemas"]["Progress"];
             readonly plan: components["schemas"]["CoursePlan"];
             readonly latest_job: components["schemas"]["ImportJob"] | null;
@@ -723,6 +775,11 @@ export interface components {
             readonly target_date: string | null;
             /** @description Lessons added by syncs since the last 'seen', not opened. */
             readonly new_lessons: number;
+            /**
+             * Format: date-time
+             * @description When the Drive folder was found unreadable (deleted, or no longer shared with the connected account). Cleared once it reads again. See courses/access.py.
+             */
+            readonly folder_access_lost_at: string | null;
             readonly progress: components["schemas"]["Progress"];
             readonly plan: components["schemas"]["CoursePlan"];
             readonly latest_job: components["schemas"]["ImportJob"] | null;
@@ -788,6 +845,10 @@ export interface components {
             readonly title: string;
             readonly thumbnail_url: string | null;
         };
+        CourseRelinkRequest: {
+            /** @description Link (or id) of the course's new Drive folder. */
+            folder: string;
+        };
         GoogleStatus: {
             /** @description Client ID/secret set on the server. */
             configured: boolean;
@@ -830,9 +891,10 @@ export interface components {
         /**
          * @description * `import` - Importação
          *     * `sync` - Sincronização
+         *     * `relink` - Troca de pasta
          * @enum {string}
          */
-        ImportJobKindEnum: "import" | "sync";
+        ImportJobKindEnum: "import" | "sync" | "relink";
         /**
          * @description * `pending` - Na fila
          *     * `running` - Em andamento
@@ -848,6 +910,8 @@ export interface components {
             lessons_updated: number;
             lessons_missing: number;
             lessons_restored: number;
+            /** @description Lessons that kept their progress under a new Drive id (same name and place): re-uploaded videos, or every video after a folder change. */
+            lessons_relinked?: number;
             attachments: number;
             warnings: string[];
         };
@@ -1522,6 +1586,42 @@ export interface operations {
             };
         };
     };
+    courses_relink_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourseRelinkRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["CourseRelinkRequest"];
+                "multipart/form-data": components["schemas"]["CourseRelinkRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJob"];
+                };
+            };
+            /** @description Folder is another course's. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseExists"];
+                };
+            };
+        };
+    };
     courses_reset_order_create: {
         parameters: {
             query?: never;
@@ -1606,6 +1706,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CourseDetail"];
+                };
+            };
+        };
+    };
+    courses_check_access_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessCheck"];
                 };
             };
         };

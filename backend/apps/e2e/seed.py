@@ -8,7 +8,7 @@ from apps.courses import jobs
 from apps.courses.models import Course, ImportJob, StudyPreferences, Tag
 from apps.drive.models import GoogleCredential
 
-from .drive import ACCOUNT_EMAIL, COURSE_FOLDER_ID, FAKE_DRIVE
+from .drive import ACCOUNT_EMAIL, COURSE_FOLDER_ID, DEAD_FOLDER_ID, FAKE_DRIVE
 
 USERNAME = "e2e"
 PASSWORD = "e2e-senha-forte-123"  # noqa: S105 (throwaway user of the E2E stack)
@@ -33,8 +33,9 @@ def seed_account() -> None:
     )
 
 
-def reset(*, with_course: bool) -> Course | None:
-    """Wipes courses and study data; optionally imports the fake course right away."""
+def reset(*, with_course: bool, folder_lost: bool = False) -> Course | None:
+    """Wipes courses and study data; optionally imports the fake course right away.
+    `folder_lost`: then its folder "dies" (points to one that doesn't exist)."""
     with transaction.atomic():
         Course.objects.all().delete()  # cascades to modules, lessons, progress, notes, cards...
         Tag.objects.all().delete()
@@ -48,4 +49,6 @@ def reset(*, with_course: bool) -> Course | None:
     )
     job = jobs.create_job(course, ImportJob.Kind.IMPORT)
     jobs.run_job(job.pk)  # inline: the test starts with the course ready
+    if folder_lost:
+        Course.objects.filter(pk=course.pk).update(drive_folder_id=DEAD_FOLDER_ID)
     return course

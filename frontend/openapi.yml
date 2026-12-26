@@ -223,6 +223,48 @@ paths:
               schema:
                 $ref: '#/components/schemas/CourseRecap'
           description: ''
+  /api/courses/{id}/relink:
+    post:
+      operationId: courses_relink_create
+      description: |-
+        Points the course at another Drive folder (the old link died, the course was moved
+        or re-shared). A background job scans the new folder and, if it succeeds, switches the
+        course over: lessons are matched by name and place, so progress and notes stay.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - courses
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourseRelinkRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CourseRelinkRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CourseRelinkRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportJob'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseExists'
+          description: Folder is another course's.
   /api/courses/{id}/reset-order:
     post:
       operationId: courses_reset_order_create
@@ -307,6 +349,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CourseDetail'
+          description: ''
+  /api/courses/check-access:
+    post:
+      operationId: courses_check_access_create
+      description: |-
+        Checks right away that every course's Drive folder still opens (the daily sync does
+        it too). Flags the ones that don't and clears the ones that do again.
+      tags:
+      - courses
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessCheck'
           description: ''
   /api/courses/import:
     post:
@@ -931,6 +990,20 @@ paths:
           description: ''
 components:
   schemas:
+    AccessCheck:
+      type: object
+      properties:
+        checked:
+          type: integer
+          description: Courses whose folder was checked.
+        lost:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourseRef'
+          description: Courses whose folder can't be read.
+      required:
+      - checked
+      - lost
     AccessToken:
       type: object
       properties:
@@ -1128,6 +1201,14 @@ components:
           type: integer
           readOnly: true
           description: Lessons added by syncs since the last 'seen', not opened.
+        folder_access_lost_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When the Drive folder was found unreadable (deleted, or no
+            longer shared with the connected account). Cleared once it reads again.
+            See courses/access.py.
         progress:
           allOf:
           - $ref: '#/components/schemas/Progress'
@@ -1148,6 +1229,7 @@ components:
       - drive_folder_id
       - drive_name_original
       - drive_url
+      - folder_access_lost_at
       - id
       - is_archived
       - last_imported_at
@@ -1223,6 +1305,14 @@ components:
           type: integer
           readOnly: true
           description: Lessons added by syncs since the last 'seen', not opened.
+        folder_access_lost_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When the Drive folder was found unreadable (deleted, or no
+            longer shared with the connected account). Cleared once it reads again.
+            See courses/access.py.
         progress:
           allOf:
           - $ref: '#/components/schemas/Progress'
@@ -1248,6 +1338,7 @@ components:
       - drive_folder_id
       - drive_name_original
       - drive_url
+      - folder_access_lost_at
       - id
       - is_archived
       - last_imported_at
@@ -1411,6 +1502,15 @@ components:
       - id
       - thumbnail_url
       - title
+    CourseRelinkRequest:
+      type: object
+      properties:
+        folder:
+          type: string
+          minLength: 1
+          description: Link (or id) of the course's new Drive folder.
+      required:
+      - folder
     GoogleStatus:
       type: object
       properties:
@@ -1536,10 +1636,12 @@ components:
       enum:
       - import
       - sync
+      - relink
       type: string
       description: |-
         * `import` - Importação
         * `sync` - Sincronização
+        * `relink` - Troca de pasta
     ImportJobStatusEnum:
       enum:
       - pending
@@ -1567,6 +1669,10 @@ components:
           type: integer
         lessons_restored:
           type: integer
+        lessons_relinked:
+          type: integer
+          description: 'Lessons that kept their progress under a new Drive id (same
+            name and place): re-uploaded videos, or every video after a folder change.'
         attachments:
           type: integer
         warnings:

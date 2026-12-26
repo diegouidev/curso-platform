@@ -57,3 +57,27 @@ def test_e2e_videos_play_the_sample_and_mkv_uses_the_drive_embed(monkeypatch, au
     assert b"".join(response.streaming_content) == SAMPLE_VIDEO  # smaller than one range
     assert auth_client.get(f"/api/lessons/{welcome.pk}").json()["stream_url"]
     assert auth_client.get(f"/api/lessons/{mkv.pk}").json()["stream_url"] is None
+
+
+def test_e2e_lost_folder_and_its_copy(monkeypatch, auth_client):
+    from apps.e2e import seed
+    from apps.e2e.drive import COPY_LINK, DEAD_FOLDER_ID, FAKE_DRIVE
+
+    monkeypatch.setattr("apps.drive.client.build_service", lambda credentials: FAKE_DRIVE)
+    with override_settings(COURSE_IMPORT_ASYNC=False):
+        course = seed.reset(with_course=True, folder_lost=True)
+        course.refresh_from_db()
+        assert course.drive_folder_id == DEAD_FOLDER_ID
+
+        lost = auth_client.post("/api/courses/check-access").json()["lost"]
+        assert [item["id"] for item in lost] == [course.pk]
+
+        job = auth_client.post(
+            f"/api/courses/{course.pk}/relink", {"folder": COPY_LINK}, format="json"
+        ).json()
+
+    assert job["status"] == "success", job
+    assert job["stats"]["lessons_relinked"] == 8
+    assert job["stats"]["lessons_created"] == job["stats"]["lessons_missing"] == 0
+    course.refresh_from_db()
+    assert course.folder_access_lost_at is None

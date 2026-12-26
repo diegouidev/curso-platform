@@ -2,6 +2,9 @@
 
 Rules:
 - Everything is matched by Drive id (folder id for modules, file id for lessons/attachments).
+- A video or module folder the Drive now lists under a new id (re-uploaded, or the whole
+  course moved to another folder: "Trocar pasta do Drive") takes over the lesson/module
+  with the same name in the same place, when exactly one candidate fits on each side.
 - Titles the user edited (`title_is_custom`) are never overwritten.
 - Lessons are never deleted: when a file disappears it is flagged `missing_in_drive`, so
   progress and notes survive. It is un-flagged if the file comes back.
@@ -10,6 +13,8 @@ Rules:
 - Attachments carry no user data and are simply removed when they disappear.
 """
 
+from collections import defaultdict
+from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass, field
 
 from django.db import transaction
@@ -17,7 +22,7 @@ from django.db.models import Max, Q
 from django.utils import timezone
 
 from .models import Attachment, Course, Lesson, Module
-from .naming import make_title, natural_key, path_key, stem_key
+from .naming import fold_name, make_title, natural_key, path_key, stem_key
 from .scanner import ScannedFile, ScannedModule, ScanResult
 
 GENERAL_MODULE_TITLE = "Geral"
@@ -32,6 +37,8 @@ class SyncStats:
     lessons_updated: int = 0
     lessons_missing: int = 0
     lessons_restored: int = 0
+    # Lessons that kept their progress under a new Drive id (see _rematch).
+    lessons_relinked: int = 0
     attachments: int = 0
     warnings: list[str] = field(default_factory=list)
 
@@ -88,6 +95,27 @@ def _sort_files(files: list[ScannedFile]) -> list[ScannedFile]:
     return sorted(files, key=lambda f: path_key([*f.path, f.name]))
 
 
+def _one_to_one[A, B](
+    olds: Iterable[A],
+    news: Iterable[B],
+    old_key: Callable[[A], Hashable],
+    new_key: Callable[[B], Hashable],
+) -> list[tuple[A, B]]:
+    """Pairs whose key is shared by exactly one old and one new item: with two candidates
+    on either side, nothing is guessed."""
+    by_old: dict[Hashable, list[A]] = defaultdict(list)
+    by_new: dict[Hashable, list[B]] = defaultdict(list)
+    for item in olds:
+        by_old[old_key(item)].append(item)
+    for item in news:
+        by_new[new_key(item)].append(item)
+    return [
+        (group[0], by_new[key][0])
+        for key, group in by_old.items()
+        if len(group) == 1 and len(by_new.get(key, ())) == 1
+    ]
+
+
 class _Syncer:
     def __init__(self, course: Course, scan: ScanResult) -> None:
         self.course = course
@@ -108,9 +136,12 @@ class _Syncer:
         self.seen_modules: set[str] = set()
         self.seen_lessons: set[str] = set()
         self.seen_attachments: set[str] = set()
+        self.relinked: set[int] = set()  # lesson pks
 
     def run(self) -> SyncStats:
         self._sync_course()
+        self._rematch_modules()
+        self._rematch_lessons()
         scanned = sorted(self.scan.modules, key=lambda m: (not m.is_root, natural_key(m.name)))
         next_order = self._next_module_order()
         for index, scanned_module in enumerate(scanned):
@@ -125,11 +156,99 @@ class _Syncer:
     # --- course / modules -------------------------------------------------------------
     def _sync_course(self) -> None:
         course = self.course
+        # The scanned folder: the course's own, or the new one of a "relink" job.
+        course.drive_folder_id = self.scan.root_id
         course.drive_name_original = self.scan.root_name
         if not course.title_is_custom:
             course.title = make_title(self.scan.root_name, is_file=False, clean=self.clean)
         course.last_imported_at = timezone.now()
-        course.save(update_fields=["drive_name_original", "title", "last_imported_at"])
+        course.folder_access_lost_at = None  # the folder was just read
+        course.save(
+            update_fields=[
+                "drive_folder_id",
+                "drive_name_original",
+                "title",
+                "last_imported_at",
+                "folder_access_lost_at",
+            ]
+        )
+
+    # --- new ids for known items -----------------------------------------------------
+    def _rematch_modules(self) -> None:
+        """A module folder gone from the Drive takes the id of a new folder with the same
+        name. The "Geral" module (named "") follows the course to its new root folder."""
+        present = {m.folder_id for m in self.scan.modules}
+        gone = [
+            m for folder_id, m in self.modules.items() if folder_id and folder_id not in present
+        ]
+        new = [m for m in self.scan.modules if m.files and m.folder_id not in self.modules]
+        pairs = _one_to_one(
+            gone,
+            new,
+            lambda module: fold_name(module.drive_name_original),
+            lambda scanned: fold_name(scanned.name),
+        )
+        for module, scanned in pairs:
+            del self.modules[module.drive_folder_id]
+            module.drive_folder_id = scanned.folder_id
+            module.save(update_fields=["drive_folder_id"])
+            self.modules[scanned.folder_id] = module
+
+    def _rematch_lessons(self) -> None:
+        """A lesson whose video is gone takes the id of a new video with the same name and
+        folder path in the same module, so progress, notes and cards stay with it. Lessons
+        of a module that is gone as a whole may also pair with videos of a brand-new module
+        (the folder was renamed too), never with ones of a module that is still there."""
+        new: dict[str, tuple[ScannedModule, ScannedFile]] = {}
+        for scanned in self.scan.modules:
+            for file in scanned.videos:
+                if file.id not in self.lessons:
+                    new.setdefault(file.id, (scanned, file))
+        present = {file.id for scanned in self.scan.modules for file in scanned.videos}
+        gone = [lesson for file_id, lesson in self.lessons.items() if file_id not in present]
+        if not new or not gone:
+            return
+
+        folder_of = {module.pk: module.drive_folder_id for module in self.modules.values()}
+        known_folders = set(self.modules)
+        scanned_folders = {scanned.folder_id for scanned in self.scan.modules}
+
+        def lesson_key(lesson: Lesson) -> tuple:
+            return (fold_name(lesson.drive_path), stem_key(lesson.drive_name_original))
+
+        def file_key(item: tuple[ScannedModule, ScannedFile]) -> tuple:
+            return (fold_name(PATH_SEPARATOR.join(item[1].path)), stem_key(item[1].name))
+
+        same_module = _one_to_one(
+            gone,
+            new.values(),
+            lambda lesson: (folder_of.get(lesson.module_id), *lesson_key(lesson)),
+            lambda item: (item[0].folder_id, *file_key(item)),
+        )
+        self._take_over(same_module, new)
+
+        orphans = [
+            lesson
+            for lesson in gone
+            if lesson.pk not in self.relinked
+            and folder_of.get(lesson.module_id) not in scanned_folders
+        ]
+        newcomers = [item for item in new.values() if item[0].folder_id not in known_folders]
+        self._take_over(_one_to_one(orphans, newcomers, lesson_key, file_key), new)
+
+    def _take_over(
+        self,
+        pairs: list[tuple[Lesson, tuple[ScannedModule, ScannedFile]]],
+        new: dict[str, tuple[ScannedModule, ScannedFile]],
+    ) -> None:
+        for lesson, (_, file) in pairs:
+            del self.lessons[lesson.drive_file_id]
+            del new[file.id]
+            lesson.drive_file_id = file.id
+            lesson.save(update_fields=["drive_file_id"])
+            self.lessons[file.id] = lesson
+            self.relinked.add(lesson.pk)
+            self.stats.lessons_relinked += 1
 
     def _next_module_order(self) -> int:
         current = self.course.modules.aggregate(m=Max("order"))["m"]
@@ -210,7 +329,8 @@ class _Syncer:
             self.stats.lessons_created += 1
             return lesson
 
-        if lesson.missing_in_drive:
+        relinked = lesson.pk in self.relinked
+        if lesson.missing_in_drive and not relinked:
             self.stats.lessons_restored += 1
         if not lesson.title_is_custom:
             fields["title"] = title
@@ -219,7 +339,7 @@ class _Syncer:
             for name in changed:
                 setattr(lesson, name, fields[name])
             lesson.save(update_fields=changed)
-            if set(changed) - {"order", "missing_in_drive"}:
+            if set(changed) - {"order", "missing_in_drive"} and not relinked:
                 self.stats.lessons_updated += 1
         return lesson
 

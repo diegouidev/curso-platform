@@ -6,11 +6,17 @@ the shared-drive parameters are used.
 
 from pathlib import Path
 
-from tests.fakes import FakeDrive
+from tests.fakes import FakeDrive, Item
 
 COURSE_FOLDER_ID = "E2E-course-root-0001"
 COURSE_LINK = f"https://drive.google.com/drive/folders/{COURSE_FOLDER_ID}?usp=sharing"
 ACCOUNT_EMAIL = "aluno.e2e@example.com"
+# The same course re-shared under a new link ("Trocar pasta do Drive"): same tree and names,
+# new ids for everything.
+COPY_FOLDER_ID = "E2E-course-copy-0001"
+COPY_LINK = f"https://drive.google.com/drive/folders/{COPY_FOLDER_ID}"
+# A course folder that no longer exists (the link died).
+DEAD_FOLDER_ID = "E2E-course-dead-0001"
 # What every video plays in the E2E stack: 30 s of VP9 test pattern, 256x144, no audio.
 # WebM because Playwright's Chromium has no H.264. Made with:
 #   ffmpeg -f lavfi -i testsrc=size=256x144:rate=10:duration=30 -c:v libvpx-vp9 -crf 55
@@ -37,6 +43,8 @@ def build_fake_drive() -> FakeDrive:
 
     Every .mp4 plays SAMPLE_VIDEO in the app's player, except "Extras - Bônus" (undecodable:
     falls back to the Drive embed). "Aula 2" is .mkv: straight to the Drive embed.
+
+    COPY_FOLDER_ID holds a copy of it all, with "copy-<id>" ids.
     """
     drive = FakeDrive(page_size=3, email=ACCOUNT_EMAIL)
     root = drive.folder(COURSE_FOLDER_ID, "Curso E2E de Python")
@@ -60,7 +68,25 @@ def build_fake_drive() -> FakeDrive:
             item.content, item.media_type = SAMPLE_VIDEO, "video/webm"
     drive.items["e2e-m2-bonus-video"].content = BROKEN_VIDEO
     drive.items["e2e-m2-bonus-video"].media_type = "video/mp4"
+    _copy_tree(drive, COURSE_FOLDER_ID, COPY_FOLDER_ID)
     return drive
+
+
+def _copy_tree(drive: FakeDrive, source: str, target: str) -> None:
+    new_id = {source: target}
+    for item in list(drive.items.values()):  # parents come before their children
+        if item.parent in new_id:
+            new_id[item.id] = f"copy-{item.id}"
+            drive.items[new_id[item.id]] = Item(
+                new_id[item.id],
+                item.name,
+                item.mime_type,
+                new_id[item.parent],
+                duration_ms=item.duration_ms,
+                content=item.content,
+                media_type=item.media_type,
+            )
+    drive.folder(target, drive.items[source].name)
 
 
 # One instance per process: the tree never changes during a run.

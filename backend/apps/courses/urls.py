@@ -2,12 +2,14 @@ from django.urls import path
 
 from .views import (
     ContinueView,
+    CourseAccessCheckView,
     CourseDetailView,
     CourseImportView,
     CourseListView,
     CourseMarkSeenView,
     CourseNotebookView,
     CourseRecapView,
+    CourseRelinkView,
     CourseResetOrderView,
     CourseSyncView,
     CourseThumbnailView,
@@ -35,8 +37,10 @@ from .views import (
 urlpatterns = [
     path("courses", CourseListView.as_view(), name="course-list"),
     path("courses/import", CourseImportView.as_view(), name="course-import"),
+    path("courses/check-access", CourseAccessCheckView.as_view(), name="course-check-access"),
     path("courses/<int:pk>", CourseDetailView.as_view(), name="course-detail"),
     path("courses/<int:pk>/sync", CourseSyncView.as_view(), name="course-sync"),
+    path("courses/<int:pk>/relink", CourseRelinkView.as_view(), name="course-relink"),
     path("courses/<int:pk>/thumbnail", CourseThumbnailView.as_view(), name="course-thumbnail"),
     path("courses/<int:pk>/reset-order", CourseResetOrderView.as_view(), name="course-reset-order"),
     path("courses/<int:pk>/mark-seen", CourseMarkSeenView.as_view(), name="course-mark-seen"),

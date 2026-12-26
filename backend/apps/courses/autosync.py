@@ -5,6 +5,8 @@ SYNC_EVERY hours, manual ones included, and failures wait for the next day as we
 broken folder isn't retried every few minutes. Jobs run one at a time, inline in the
 scheduler process; while one runs, later scheduler ticks skip the whole sync.
 New lessons then show up as "new" until opened (see Course.new_lessons_seen_at).
+Courses that lose access to their folder in a run are flagged (courses/access.py), and an
+alert goes out on the reminder channels, if any, once per course.
 """
 
 import logging
@@ -15,7 +17,7 @@ from django.utils import timezone
 
 from apps.drive.models import GoogleCredential
 
-from . import jobs
+from . import access, jobs, reminders
 from .models import Course, ImportJob, StudyPreferences
 
 logger = logging.getLogger(__name__)
@@ -53,6 +55,9 @@ def run_auto_sync(now: datetime | None = None) -> str:
     if _any_job_running():
         return "já existe uma importação em andamento"
 
+    already_lost = set(
+        Course.objects.filter(folder_access_lost_at__isnull=False).values_list("pk", flat=True)
+    )
     synced, failed = [], []
     for course in courses_due(now):
         try:
@@ -75,4 +80,14 @@ def run_auto_sync(now: datetime | None = None) -> str:
         parts.append(f"{len(synced)} sincronizado(s)")
     if failed:
         parts.append(f"{len(failed)} com erro")
+    newly_lost = [c for c in access.lost_courses() if c.pk not in already_lost]
+    if newly_lost:
+        parts.append(f"{len(newly_lost)} sem acesso à pasta{_alert(newly_lost)}")
     return "sincronização automática: " + ", ".join(parts)
+
+
+def _alert(courses: list[Course]) -> str:
+    if not reminders.configured_channels():
+        return ""
+    result = reminders.send(*access.alert_message(courses))
+    return f" (aviso enviado: {', '.join(result.sent)})" if result.sent else " (aviso falhou)"

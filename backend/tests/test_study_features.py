@@ -542,7 +542,7 @@ def test_auto_sync_skips(drive_course, google_connected):
 def test_auto_sync_failure_waits_for_tomorrow(drive_course, fake_drive):
     fake_drive.remove("R")
 
-    assert autosync.run_auto_sync().endswith("1 com erro")
+    assert autosync.run_auto_sync().endswith("1 com erro, 1 sem acesso à pasta")
     assert autosync.run_auto_sync() == "nenhum curso para sincronizar"
 
 

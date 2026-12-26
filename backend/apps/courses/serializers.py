@@ -62,6 +62,11 @@ class ImportStatsSerializer(serializers.Serializer):
     lessons_updated = serializers.IntegerField()
     lessons_missing = serializers.IntegerField()
     lessons_restored = serializers.IntegerField()
+    lessons_relinked = serializers.IntegerField(
+        required=False,
+        help_text="Lessons that kept their progress under a new Drive id (same name and "
+        "place): re-uploaded videos, or every video after a folder change.",
+    )
     attachments = serializers.IntegerField()
     warnings = serializers.ListField(child=serializers.CharField())
 
@@ -232,6 +237,7 @@ class CourseSerializer(serializers.ModelSerializer):
             "tags",
             "target_date",
             "new_lessons",
+            "folder_access_lost_at",
             "progress",
             "plan",
             "latest_job",
@@ -357,6 +363,13 @@ class CourseImportSerializer(serializers.Serializer):
                 "(drive.google.com/drive/folders/…) ou o ID da pasta."
             )
         return folder_id
+
+
+class CourseRelinkSerializer(serializers.Serializer):
+    folder = serializers.CharField(help_text="Link (or id) of the course's new Drive folder.")
+
+    def validate_folder(self, value: str) -> str:
+        return CourseImportSerializer().validate_folder(value)
 
 
 class CourseImportResponseSerializer(serializers.Serializer):
@@ -907,3 +920,8 @@ class RestoreStatsSerializer(serializers.Serializer):
     courses_not_found = serializers.ListField(
         child=serializers.CharField(), help_text="Titles of courses not imported here yet."
     )
+
+
+class AccessCheckSerializer(serializers.Serializer):
+    checked = serializers.IntegerField(help_text="Courses whose folder was checked.")
+    lost = CourseRefSerializer(many=True, help_text="Courses whose folder can't be read.")
