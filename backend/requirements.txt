@@ -22,7 +22,7 @@ cryptography==50.0.2
     # via
     #   -r requirements.in
     #   google-auth
-django==5.2.18
+django==5.2.20
     # via
     #   -r requirements.in
     #   django-cors-headers
@@ -33,7 +33,7 @@ django-cors-headers==4.9.0
     # via -r requirements.in
 django-environ==0.14.0
     # via -r requirements.in
-djangorestframework==3.17.2
+djangorestframework==3.18.3
     # via
     #   -r requirements.in
     #   djangorestframework-simplejwt
@@ -73,9 +73,9 @@ jsonschema==4.26.0
     # via drf-spectacular
 jsonschema-specifications==2025.9.1
     # via jsonschema
-oauthlib==4.0.0
+oauthlib==4.0.1
     # via requests-oauthlib
-opentelemetry-api==1.45.1
+opentelemetry-api==1.46.2
     # via google-api-core
 pillow==13.0.0
     # via -r requirements.in
@@ -90,7 +90,7 @@ psycopg==3.3.6
     # via -r requirements.in
 psycopg-binary==3.3.6
     # via psycopg
-pyasn1==0.6.4
+pyasn1==0.6.5
     # via pyasn1-modules
 pyasn1-modules==0.4.2
     # via google-auth
@@ -116,7 +116,7 @@ rpds-py==2026.9.1
     # via
     #   jsonschema
     #   referencing
-sqlparse==0.6.0
+sqlparse==0.6.1
     # via django
 typing-extensions==4.16.0
     # via
