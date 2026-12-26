@@ -6,11 +6,14 @@ export type Seed = {
   course_id: number | null;
   course_folder_id: string;
   course_link: string;
+  /** The same course re-shared under a new link (new ids for everything). */
+  course_copy_link: string;
   /** Lesson id by title (empty when the course wasn't imported). */
   lessons: Record<string, number>;
 };
 
-type SeedOptions = { course?: boolean; login?: boolean };
+/** `lost`: the imported course's folder then "dies" (points to one that doesn't exist). */
+type SeedOptions = { course?: boolean; login?: boolean; lost?: boolean };
 
 const STUB_PLAYER = `<!doctype html><html><body style="margin:0;display:grid;place-items:center;
 height:100vh;background:#111;color:#eee;font:16px sans-serif">Player do Drive (simulado)</body></html>`;
@@ -28,8 +31,9 @@ export const test = base.extend<{ seed: (options?: SeedOptions) => Promise<Seed>
 
   /** Fresh backend state (optionally with the fake course imported) and a logged-in session. */
   seed: async ({ page }, use) => {
-    await use(async ({ course = true, login = true } = {}) => {
-      const reset = await page.request.post(`/api/e2e/reset${course ? "?course=1" : ""}`);
+    await use(async ({ course = true, login = true, lost = false } = {}) => {
+      const query = course ? `?course=1${lost ? "&lost=1" : ""}` : "";
+      const reset = await page.request.post(`/api/e2e/reset${query}`);
       expect(reset.ok(), await reset.text()).toBeTruthy();
       const seed = (await reset.json()) as Seed;
       if (login) {
