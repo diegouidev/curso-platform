@@ -157,8 +157,8 @@ Retentativas dos metadados:
   `1.2` < `1.10`.
 - **Limpeza de títulos** (opcional, por curso) é conservadora: remove extensão e
   underscores e colapsa `01 - 01 - X` em `01 - X`, mas mantém `1.1 X` e `10 - 10 Anos`.
-- **Idempotência:** tudo casa por id do Drive. Títulos editados (`title_is_custom`) não
-  são sobrescritos, mas `drive_name_original` é sempre atualizado. Aulas **nunca são
+- **Idempotência:** tudo casa por id do Drive (e, para ids novos, pelo nome: decisão 18).
+  Títulos editados (`title_is_custom`) não são sobrescritos, mas `drive_name_original` é sempre atualizado. Aulas **nunca são
   apagadas**: as que somem ficam com `missing_in_drive=True` e vão para o fim do módulo;
   progresso e anotações ficam intactos; se o arquivo voltar, a marca sai. Se o vídeo
   mudou de pasta no Drive, a aula muda de módulo e mantém o mesmo id e progresso. Anexos
@@ -451,3 +451,40 @@ controles do próprio navegador (no iPhone, os do iOS), alimentado pela API.
   para um bucket): seria mais rápido para pular no vídeo, mas exigiria job de cópia, bucket e
   credenciais, e guardaria cópias de conteúdo de terceiros. Repassar trechos entrega a mesma
   experiência sem infraestrutura nova; um cache pode entrar depois se os pulos ficarem lentos.
+
+### 18. Trocar a pasta do curso e cursos sem acesso (Fase 10)
+
+Cursos compartilhados por terceiros mudam de link: a pasta é apagada, movida ou copiada e
+compartilhada de novo. Uma cópia tem **ids novos para tudo**, e a sincronização casava só por
+id: o curso inteiro viraria aulas novas, e o progresso ficaria preso nas antigas "Fora do
+Drive".
+
+- **Trocar pasta do Drive** (`POST /api/courses/{id}/relink`): valida o link e a pasta na
+  hora (link inválido, sem acesso, não é pasta, já é de outro curso: nada começa) e cria um job
+  `relink` com a pasta nova em `ImportJob.folder_id`. O job lê a pasta nova; só se a leitura
+  der certo o curso passa a apontar para ela, na mesma transação da aplicação. Se a pasta nova
+  falhar no meio, o curso continua como estava. A mesma pasta de antes vira uma sincronização.
+- **Casamento por nome** (`sync.py`, vale também para sincronizações comuns): um módulo que
+  sumiu assume o id de uma pasta nova com o mesmo nome (o "Geral", sem nome, segue a raiz). Uma
+  aula que sumiu assume o id de um vídeo novo com o mesmo nome (sem extensão, acentos e
+  maiúsculas) e o mesmo caminho de subpastas, **no mesmo módulo**. Se o módulo também foi
+  renomeado (sumiu por inteiro), as aulas dele podem casar com vídeos de um módulo novo, nunca
+  com os de um módulo que continua lá. Só pares **um para um**: com duas aulas ou dois vídeos
+  com a mesma chave, nada é adivinhado e vale o comportamento antigo (aula nova + aula "Fora do
+  Drive", nada é apagado). Efeito colateral bom: um vídeo que o dono subiu de novo com o mesmo
+  nome mantém o progresso. O job conta `lessons_relinked`.
+- **Cursos sem acesso** (`courses/access.py`): `Course.folder_access_lost_at` é marcado quando
+  a sincronização da pasta do próprio curso falha com `drive_not_found`,
+  `drive_access_denied` ou `drive_not_a_folder` (a diária inclusive), e limpo quando a pasta é
+  lida de novo. Outros erros (limite do Google, conta desconectada) não marcam nada. A pasta
+  nova de um relink que falha também não marca o curso.
+- **Verificar agora** (`POST /api/courses/check-access`, em Configurações e no aviso do
+  início): um `files.get` por curso, sem varredura.
+- **Avisos:** no início (lista dos cursos não arquivados sem acesso), no card do curso, na
+  página do curso (com "Trocar pasta do Drive" e "Verificar de novo") e, quando a
+  sincronização diária encontra um curso que acabou de perder o acesso, uma mensagem pelos
+  canais do lembrete (Telegram/e-mail), uma vez por curso, mesmo com o lembrete de estudo
+  desligado.
+- **Backup:** o backup identifica cursos e aulas pelos ids do Drive. Um backup feito antes da
+  troca guarda os antigos: restaurado depois dela, o curso não é encontrado. Depois de trocar a
+  pasta, vale exportar um backup novo.

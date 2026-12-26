@@ -43,11 +43,17 @@ tempo de estudo e anotações.
 - **Marcar aulas** como favorita, "rever depois" ou difícil, e achar todas em **Marcadas**.
 - **Revisão espaçada**: uma linha `P:` seguida de `R:` na anotação vira um cartão, revisado
   em intervalos cada vez maiores (SM-2) na tela **Revisar**.
-- **Minutagem**: `[12:30]` na anotação vira um link que abre o vídeo no Drive nesse ponto.
+- **Minutagem**: `[12:30]` na anotação vira um link que pula o vídeo para esse ponto.
 - **Caderno do curso**: todas as anotações do curso numa página, para ler, imprimir/PDF ou
   baixar em Markdown.
 - **Sincronização automática** uma vez por dia; aulas novas ganham a etiqueta "Nova" e um aviso
   no início.
+- **Trocar a pasta do curso** quando o link muda (a pasta foi removida, movida ou compartilhada
+  de novo): as aulas são reconhecidas pelo nome e pelas pastas, e progresso, anotações e
+  cartões continuam nelas.
+- **Cursos sem acesso à pasta**: quando a pasta de um curso some ou deixa de ser compartilhada
+  com você, o curso ganha um aviso no início (e no Telegram/e-mail, se configurados). Em
+  **Configurações** dá para verificar todos na hora.
 - **Tags e filtros** de curso no início (em andamento, não iniciados, concluídos).
 - **Aula em andamento** (anel parcial na lista) e **resumo do curso** quando você conclui tudo.
 - **Celular**: barra de abas embaixo, áreas de toque maiores e campos que não dão zoom no iPhone.
@@ -214,6 +220,7 @@ claro e escuro). Relatório: `e2e/playwright-report/index.html`.
 | --- | --- |
 | O vídeo não carrega | Navegador logado em outra conta Google, várias contas abertas ou cookies de terceiros bloqueados (Safari). Veja "O vídeo não carrega?" abaixo do player. |
 | A aula abre no player do Drive com o aviso "O vídeo não abriu no player da plataforma" | O motivo fica no log do backend (`docker compose logs backend`, linha `Drive video <id>: HTTP ...`): `cannotDownloadFile` (o dono bloqueou downloads) ou `downloadQuotaExceeded` (cota do Drive). Sem essa linha, o vídeo usa um codec que o navegador não toca. O player do Drive continua funcionando. |
+| Um curso aparece com "Sem acesso à pasta" | A pasta foi removida, foi para a lixeira ou deixou de ser compartilhada com a conta Google conectada. Se o curso tem um link novo, abra o curso e use **Trocar pasta do Drive**. Se o acesso voltou, use **Verificar de novo**. |
 | Aparece "Reconectar Google" | No modo de teste do Google Cloud o acesso expira a cada 7 dias. Clique em Reconectar ([detalhes](docs/google-oauth.md)). |
 | A importação ficou parada | Se o backend reiniciou no meio, a importação é marcada como interrompida em até 10 minutos. Depois clique em **Sincronizar**. |
 | O lembrete não chega | Em **Configurações → Lembrete diário**, confira os canais e use **Enviar teste**. O serviço `scheduler` precisa estar rodando (`docker compose ps`). |
