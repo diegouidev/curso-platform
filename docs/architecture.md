@@ -59,6 +59,13 @@ O login só aceita um **superuser ativo**. Não existe endpoint de cadastro. O
 `/admin` do Django só é montado se `DJANGO_ADMIN_ENABLED=true` (padrão: igual a
 `DJANGO_DEBUG`).
 
+- **Limite de tentativas de login global** (`LoginRateThrottle`, 10 por minuto por padrão,
+  `LOGIN_THROTTLE_RATE`). O padrão do DRF separa por cliente usando o `X-Forwarded-For`
+  inteiro, e atrás da Cloudflare e do proxy do Next a primeira parte desse cabeçalho é escrita
+  pelo próprio cliente: trocando-a a cada tentativa, o limite nunca dispararia. Com um único
+  usuário, um limite para todos não atrapalha ninguém e não dá para contornar. A contagem fica
+  num cache em disco (`DATA_DIR/cache`), compartilhado pelos workers do gunicorn.
+
 ### 4. Banco de dados
 
 SQLite em `DATA_DIR/db.sqlite3`, com `journal_mode=WAL` e transações `IMMEDIATE`. Isso

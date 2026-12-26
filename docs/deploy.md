@@ -372,6 +372,12 @@ De vez em quando, copie um backup para fora da VPS (no PC, PowerShell):
 scp usuario@IP_DA_VPS:/opt/curso-platform/backups/curso-platform-*.tar.gz .
 ```
 
+> **Nunca guarde o `.env` junto dos backups.** O banco traz os tokens do Google criptografados
+> com a `FIELD_ENCRYPTION_KEY` do `.env`: quem tiver os dois consegue usá-los. Guarde as chaves
+> do `.env` (`DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY`) num gerenciador de senhas, não numa
+> pasta ao lado dos backups. O script já grava os backups legíveis só pelo seu usuário
+> (`backups/` com 700 e cada arquivo com 600).
+
 Restaurar um backup: `make prod-restore FILE=backups/curso-platform-AAAAMMDD-HHMMSS.tar.gz`.
 Também existe o backup em JSON (progresso e anotações) em **Configurações → Meus dados**.
 
@@ -388,7 +394,128 @@ rodando** (reiniciar interromperia a importação). Espere terminar e rode de no
 
 ---
 
-## 8. Problemas comuns
+## 8. Segurança do servidor e da conta Google
+
+O Cloudflare Access já barra quem não é você (todas as rotas, inclusive `/api`, levam à tela de
+login do Access). Estes passos cobrem o que fica fora dele: o SSH da VPS e o que um vazamento
+do servidor exporia. Faça uma vez.
+
+### 8.1 SSH só com chave
+
+Se você ainda entra na VPS com senha, troque por chave. **Faça na ordem e só feche a sessão
+atual depois de testar uma nova:** um erro aqui pode trancar você fora.
+
+No PC (PowerShell), crie uma chave, se ainda não tiver (Enter aceita o caminho padrão; pôr uma
+senha na chave é recomendado):
+
+```powershell
+ssh-keygen -t ed25519
+```
+
+Envie a chave pública para a VPS (pede a senha do usuário uma última vez):
+
+```powershell
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh usuario@IP_DA_VPS "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+```
+
+Teste numa **nova** janela: deve entrar sem pedir a senha do usuário (pode pedir a da chave):
+
+```powershell
+ssh usuario@IP_DA_VPS
+```
+
+Funcionou? Na VPS, desligue o login por senha e o do root. O nome começa com `00-` de propósito:
+o `sshd` usa o **primeiro** valor que lê, e imagens de nuvem costumam trazer um
+`50-cloud-init.conf` que religa a senha.
+
+```bash
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' | sudo tee /etc/ssh/sshd_config.d/00-hardening.conf
+```
+
+Confira a configuração e aplique (o primeiro comando não pode mostrar erro):
+
+```bash
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+```bash
+sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
+```
+
+Deve mostrar `no` nas três linhas. Teste de novo um login numa nova janela antes de fechar a
+atual.
+
+### 8.2 Firewall
+
+O app não precisa de nenhuma porta de entrada: o túnel sai da VPS para a Cloudflare. Antes de
+ligar o firewall, veja o que escuta na máquina, porque **a VPS também roda a sua outra
+aplicação**:
+
+```bash
+sudo ss -ltnp
+```
+
+Se alguma coisa além do SSH precisar ser acessada direto pela internet (e não pelo túnel),
+libere a porta dela com `sudo ufw allow <porta>/tcp` antes do `enable`. Depois:
+
+```bash
+sudo apt install -y ufw && sudo ufw default deny incoming && sudo ufw default allow outgoing && sudo ufw allow OpenSSH
+```
+
+```bash
+sudo ufw enable && sudo ufw status verbose
+```
+
+> Portas publicadas pelo Docker passam por fora do UFW. Por isso o `docker-compose.prod.yml`
+> publica o frontend só em `127.0.0.1` e o backend não publica nada.
+
+### 8.3 fail2ban e atualizações automáticas
+
+O fail2ban bloqueia por um tempo quem erra o login do SSH várias vezes; as atualizações
+automáticas instalam as correções de segurança do Ubuntu sozinhas.
+
+```bash
+sudo apt install -y fail2ban unattended-upgrades && sudo systemctl enable --now fail2ban
+```
+
+```bash
+sudo dpkg-reconfigure -plow unattended-upgrades
+```
+
+Responda **Sim**. Para conferir: `sudo fail2ban-client status sshd`.
+
+### 8.4 Conta Google: o que um vazamento exporia
+
+O app pede só leitura, mas a permissão `drive.readonly` vale para **todo o Drive da conta
+conectada**, não só para as pastas dos cursos. Quem conseguisse o banco **e** o `.env` poderia
+ler todos os arquivos dessa conta.
+
+- **Melhor:** conecte uma conta Google usada só para estudar, com acesso apenas às pastas dos
+  cursos. Isso depende de o dono das pastas compartilhar com ela (ou de as pastas estarem
+  compartilhadas por link). O navegador em que você assiste precisa estar logado nessa conta
+  para o player do Drive (o reserva) funcionar.
+- **Se suspeitar de vazamento:** em [myaccount.google.com/permissions](https://myaccount.google.com/permissions),
+  remova o acesso do app (isso invalida o token na hora), troque a `FIELD_ENCRYPTION_KEY` e a
+  `DJANGO_SECRET_KEY` no `.env`, rode `make prod-up` e reconecte em Configurações.
+
+### 8.5 Atualizações do próprio app
+
+As dependências ficam travadas em versões exatas. De tempos em tempos, verifique se alguma tem
+falha conhecida (no PC):
+
+```bash
+pip-audit -r backend/requirements.txt
+```
+
+```bash
+pnpm --dir frontend audit --prod
+```
+
+Havendo correção, atualize as versões, rode os testes e suba com o passo 7.
+
+---
+
+## 9. Problemas comuns
 
 | Sintoma | Causa e solução |
 | --- | --- |
@@ -399,4 +526,6 @@ rodando** (reiniciar interromperia a importação). Espere terminar e rode de no
 | O build para com "Killed" | Falta de memória: crie o swap (passo 2.2). |
 | Importação parou no meio | O backend reiniciou durante ela. Em até 10 minutos ela é marcada como interrompida; depois clique em **Sincronizar**. |
 | O lembrete não chega | Configurações → Lembrete diário → **Enviar teste**. Se o teste falhar, revise as variáveis do passo 5; se funcionar, veja `logs scheduler`. |
+| Fiquei sem acesso por SSH | Pelo console web do provedor da VPS, apague `/etc/ssh/sshd_config.d/00-hardening.conf` e rode `sudo systemctl reload ssh`. |
+| `429` ao entrar no app | Mais de 10 tentativas de login no mesmo minuto (o limite vale para todos, não por IP). Espere um minuto. |
 | Ver o que está acontecendo | `make prod-logs` |
