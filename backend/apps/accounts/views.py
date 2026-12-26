@@ -17,7 +17,6 @@ from rest_framework.exceptions import AuthenticationFailed, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
@@ -25,6 +24,7 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from .cookies import clear_refresh_cookie, set_refresh_cookie
 from .serializers import AccessTokenSerializer, LoginSerializer, UserSerializer
+from .throttling import LoginRateThrottle
 
 INVALID_CREDENTIALS = "Usuário ou senha inválidos."
 SESSION_EXPIRED = "Sessão expirada. Faça login novamente."
@@ -33,7 +33,7 @@ SESSION_EXPIRED = "Sessão expirada. Faça login novamente."
 class LoginView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = ()
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [LoginRateThrottle]
     throttle_scope = "login"
 
     @extend_schema(

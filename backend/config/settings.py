@@ -110,6 +110,14 @@ MEDIA_ROOT = DATA_DIR / "media"
 # The API is mounted without trailing slashes (/api/auth/login).
 APPEND_SLASH = False
 
+# On disk, not in memory: the login throttle must count across all gunicorn workers.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": DATA_DIR / "cache",
+    }
+}
+
 # --- CORS / CSRF -------------------------------------------------------------
 # The browser normally talks to the API through the Next.js proxy (same origin),
 # so CORS is only relevant when hitting the backend directly during development.

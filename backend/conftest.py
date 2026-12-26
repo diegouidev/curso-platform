@@ -10,6 +10,14 @@ from tests.fakes import FakeDrive
 PASSWORD = "s3nha-Forte!"
 
 
+@pytest.fixture(autouse=True)
+def clear_cache():
+    """The login throttle counts in the cache: every test starts from zero."""
+    from django.core.cache import cache
+
+    cache.clear()
+
+
 @pytest.fixture
 def api_client() -> APIClient:
     return APIClient()

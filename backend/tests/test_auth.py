@@ -37,6 +37,26 @@ def test_login_with_wrong_password_is_rejected(api_client, superuser):
     assert COOKIE not in response.cookies
 
 
+def test_login_limit_is_global_and_ignores_forwarded_for(api_client, superuser, monkeypatch):
+    """Changing X-Forwarded-For on every attempt must not reset the limit."""
+    from apps.accounts.throttling import LoginRateThrottle
+
+    monkeypatch.setattr(LoginRateThrottle, "THROTTLE_RATES", {"login": "3/min"})
+    statuses = [
+        api_client.post(
+            "/api/auth/login",
+            {"username": "diego", "password": "errada"},
+            format="json",
+            HTTP_X_FORWARDED_FOR=f"10.0.0.{attempt}, 203.0.113.7",
+        ).status_code
+        for attempt in range(5)
+    ]
+
+    assert statuses == [401, 401, 401, 429, 429]
+    # The real password doesn't get through either until the window passes.
+    assert login(api_client).status_code == 429
+
+
 def test_login_rejects_non_superuser(api_client):
     get_user_model().objects.create_user("intruso", password=PASSWORD)
 
