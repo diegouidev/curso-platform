@@ -7,7 +7,7 @@ test("importa um curso pelo link da pasta do Drive", async ({ page, seed }) => {
   await expect(page.getByRole("heading", { name: "Nenhum curso ainda" })).toBeVisible();
   await page.getByRole("button", { name: "Importar curso" }).click();
 
-  const dialog = page.getByRole("dialog", { name: "Importar curso do Google Drive" });
+  const dialog = page.getByRole("dialog", { name: "Importar do Google Drive" });
   const link = dialog.getByLabel("Link da pasta do curso no Google Drive");
   await link.fill("isso não é um link");
   await dialog.getByRole("button", { name: "Importar curso" }).click();
