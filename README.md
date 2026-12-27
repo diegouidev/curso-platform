@@ -57,6 +57,10 @@ tempo de estudo e anotações.
 - **Tags e filtros** de curso no início (em andamento, não iniciados, concluídos).
 - **Aula em andamento** (anel parcial na lista) e **resumo do curso** quando você conclui tudo.
 - **Celular**: barra de abas embaixo, áreas de toque maiores e campos que não dão zoom no iPhone.
+- **Pacotes de cursos**: importe a pasta de uma escola com vários cursos (escolha "Pacote de
+  cursos" ao importar). Cada subpasta vira um curso, importado um de cada vez, e o pacote ganha
+  uma página com capa, totais, busca e os cursos numerados, em lista ou grade. No início ele
+  aparece como um card só; a sincronização diária acha cursos novos dentro dele.
 
 ---
 

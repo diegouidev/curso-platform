@@ -495,3 +495,35 @@ Drive".
 - **Backup:** o backup identifica cursos e aulas pelos ids do Drive. Um backup feito antes da
   troca guarda os antigos: restaurado depois dela, o curso não é encontrado. Depois de trocar a
   pasta, vale exportar um backup novo.
+
+### 19. Pacotes de cursos (Fase 11)
+
+Uma escola costuma entregar vários cursos numa pasta só. O pacote (`Bundle`) é essa pasta;
+cada subpasta direta é um `Course` comum, com `bundle` e `bundle_order`.
+
+- **Importar** (`POST /api/bundles/import`) faz uma listagem só da pasta (sem varrer a
+  árvore): falha logo com link errado, sem acesso ou sem subpastas (`bundle_without_courses`).
+  Os cursos são criados na hora, na ordem natural dos nomes, e a página do pacote abre em
+  seguida. Uma subpasta que já era um curso importado sozinho é **anexada** (mesmo curso,
+  progresso intacto), não duplicada. Se a pasta do pacote já tinha sido importada como um
+  curso só, a resposta avisa (`duplicate_course_id`) para você arquivar o antigo. Vídeos
+  soltos na pasta do pacote ficam de fora (só subpastas viram cursos) e são contados no aviso.
+- **Uma execução, um curso de cada vez** (`bundles.py`): uma thread importa os cursos em
+  sequência, cada um com seu `ImportJob`, exatamente como um curso avulso. O job só é criado
+  quando chega a vez do curso: um job esperando na fila pareceria travado depois de 10 minutos.
+  Por isso um curso do pacote que nunca foi importado e não tem job aparece como **na fila**
+  (`queued`). A execução marca `run_heartbeat_at` a cada curso; ela conta como ativa enquanto
+  esse batimento tem menos de 2 minutos ou um job do pacote está rodando, e uma segunda
+  execução é recusada (`bundle_running`). Se o backend reiniciar no meio, os cursos que
+  faltaram ficam na fila até a sincronização do pacote ou a automática do dia seguinte.
+- **Sincronizar o pacote** lista a pasta de novo (subpastas novas viram cursos; um curso que
+  sumiu da pasta continua, com seu progresso) e sincroniza todos, um de cada vez. A
+  **sincronização automática** faz a listagem uma vez por dia antes do laço de cursos, então
+  os cursos novos entram no mesmo laço.
+- **Arquivar** o pacote arquiva os cursos dele (e desarquivar traz de volta).
+- **Tela:** no início o pacote é um card só (os cursos dele saem da grade) e entra nos mesmos
+  filtros, com o progresso somado e as tags dos cursos. A página do pacote mostra capa, totais
+  (cursos, aulas, duração), busca sem acentos, cursos numerados em grade ou lista (lembrado no
+  navegador) e o andamento da importação, atualizando a cada 2 s enquanto há curso na fila ou
+  importando. Um curso sem capa própria mostra o título sobre a capa do pacote, esmaecida. A
+  página do curso volta para o pacote.
