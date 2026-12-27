@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.courses import jobs
-from apps.courses.models import Course, ImportJob, StudyPreferences, Tag
+from apps.courses.models import Bundle, Course, ImportJob, StudyPreferences, Tag
 from apps.drive.models import GoogleCredential
 
 from .drive import ACCOUNT_EMAIL, COURSE_FOLDER_ID, DEAD_FOLDER_ID, FAKE_DRIVE
@@ -39,6 +39,7 @@ def reset(*, with_course: bool, folder_lost: bool = False) -> Course | None:
     with transaction.atomic():
         Course.objects.all().delete()  # cascades to modules, lessons, progress, notes, cards...
         Tag.objects.all().delete()
+        Bundle.objects.all().delete()
         StudyPreferences.objects.all().delete()
         seed_account()
     if not with_course:

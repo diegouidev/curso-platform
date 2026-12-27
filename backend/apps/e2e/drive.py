@@ -17,6 +17,9 @@ COPY_FOLDER_ID = "E2E-course-copy-0001"
 COPY_LINK = f"https://drive.google.com/drive/folders/{COPY_FOLDER_ID}"
 # A course folder that no longer exists (the link died).
 DEAD_FOLDER_ID = "E2E-course-dead-0001"
+# A bundle ("pacote"): a folder whose sub-folders are courses of the same school.
+BUNDLE_FOLDER_ID = "E2E-bundle-root-0001"
+BUNDLE_LINK = f"https://drive.google.com/drive/folders/{BUNDLE_FOLDER_ID}"
 # What every video plays in the E2E stack: 30 s of VP9 test pattern, 256x144, no audio.
 # WebM because Playwright's Chromium has no H.264. Made with:
 #   ffmpeg -f lavfi -i testsrc=size=256x144:rate=10:duration=30 -c:v libvpx-vp9 -crf 55
@@ -69,7 +72,28 @@ def build_fake_drive() -> FakeDrive:
     drive.items["e2e-m2-bonus-video"].content = BROKEN_VIDEO
     drive.items["e2e-m2-bonus-video"].media_type = "video/mp4"
     _copy_tree(drive, COURSE_FOLDER_ID, COPY_FOLDER_ID)
+    _bundle(drive)
     return drive
+
+
+def _bundle(drive: FakeDrive) -> None:
+    """
+    Pacote E2E - Escola/
+      02 - Curso Dois/Módulo A/Aula A1.mp4 (1:00)
+      01 - Curso Um/Aula 1.mp4 (0:30), Aula 2.mp4 (0:45)
+      Bônus solto.mp4                     -> loose in the bundle folder: left out
+    """
+    root = drive.folder(BUNDLE_FOLDER_ID, "Pacote E2E - Escola")
+    two = drive.folder("e2e-bundle-course-2", "02 - Curso Dois", root)
+    module = drive.folder("e2e-bundle-c2-mod-a", "Módulo A", two)
+    drive.file("e2e-bundle-c2-a1", "Aula A1.mp4", module, duration_ms=60_000)
+    one = drive.folder("e2e-bundle-course-1", "01 - Curso Um", root)
+    drive.file("e2e-bundle-c1-a1", "Aula 1.mp4", one, duration_ms=30_000)
+    drive.file("e2e-bundle-c1-a2", "Aula 2.mp4", one, duration_ms=45_000)
+    drive.file("e2e-bundle-loose", "Bônus solto.mp4", root, duration_ms=10_000)
+    for item_id in ("e2e-bundle-c2-a1", "e2e-bundle-c1-a1", "e2e-bundle-c1-a2", "e2e-bundle-loose"):
+        drive.items[item_id].content = SAMPLE_VIDEO
+        drive.items[item_id].media_type = "video/webm"
 
 
 def _copy_tree(drive: FakeDrive, source: str, target: str) -> None:

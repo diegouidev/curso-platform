@@ -5,7 +5,7 @@ from rest_framework.views import APIView
 
 from apps.courses.models import Lesson
 
-from .drive import COPY_LINK, COURSE_FOLDER_ID, COURSE_LINK
+from .drive import BUNDLE_LINK, COPY_LINK, COURSE_FOLDER_ID, COURSE_LINK
 from .seed import PASSWORD, USERNAME, reset
 
 
@@ -30,6 +30,7 @@ class ResetView(APIView):
                 "course_id": course.pk if course else None,
                 "course_folder_id": COURSE_FOLDER_ID,
                 "course_link": COURSE_LINK,
+                "bundle_link": BUNDLE_LINK,
                 "course_copy_link": COPY_LINK,
                 "lessons": {lesson.title: lesson.pk for lesson in lessons},
             }

@@ -6,6 +6,7 @@ export type Seed = {
   course_id: number | null;
   course_folder_id: string;
   course_link: string;
+  bundle_link: string;
   /** The same course re-shared under a new link (new ids for everything). */
   course_copy_link: string;
   /** Lesson id by title (empty when the course wasn't imported). */
