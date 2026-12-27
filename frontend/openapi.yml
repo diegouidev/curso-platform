@@ -2655,6 +2655,10 @@ components:
           type: boolean
           description: When a video ends in the app's player, count down and open
             the next lesson, completing this one.
+        title_removals:
+          type: string
+          description: One term per line, removed from every title that comes from
+            the Drive (e.g. a channel name a re-uploader appended to each file).
     PlanStatusEnum:
       enum:
       - done
@@ -3091,6 +3095,10 @@ components:
           type: boolean
           description: When a video ends in the app's player, count down and open
             the next lesson, completing this one.
+        title_removals:
+          type: string
+          description: One term per line, removed from every title that comes from
+            the Drive (e.g. a channel name a re-uploader appended to each file).
       required:
       - reminder_channels
     StudyStats:

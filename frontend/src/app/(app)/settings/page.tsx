@@ -8,6 +8,7 @@ import { CompletionSettingsCard } from "@/features/lessons/completion-settings-c
 import { AppearanceCard } from "@/features/settings/appearance-card";
 import { BackupCard } from "@/features/settings/backup-card";
 import { AutoSyncCard, GoalsCard, ReminderCard } from "@/features/settings/study-settings";
+import { TitleRemovalsCard } from "@/features/settings/title-removals-card";
 
 export const metadata: Metadata = { title: "Configurações" };
 
@@ -27,6 +28,7 @@ export default function SettingsPage() {
         <GoogleAccountCard returnTo="/settings" />
         <AutoSyncCard />
         <FolderAccessCard />
+        <TitleRemovalsCard />
       </section>
       <section aria-labelledby="estudo" className="grid gap-3">
         <h2 id="estudo" className="text-sm font-medium text-muted-foreground">

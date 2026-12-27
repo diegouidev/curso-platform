@@ -1276,6 +1276,8 @@ export interface components {
             auto_sync?: boolean;
             /** @description When a video ends in the app's player, count down and open the next lesson, completing this one. */
             autoplay_next?: boolean;
+            /** @description One term per line, removed from every title that comes from the Drive (e.g. a channel name a re-uploader appended to each file). */
+            title_removals?: string;
         };
         /**
          * @description * `done` - Curso concluído
@@ -1463,6 +1465,8 @@ export interface components {
             auto_sync?: boolean;
             /** @description When a video ends in the app's player, count down and open the next lesson, completing this one. */
             autoplay_next?: boolean;
+            /** @description One term per line, removed from every title that comes from the Drive (e.g. a channel name a re-uploader appended to each file). */
+            title_removals?: string;
         };
         StudyStats: {
             /** Format: date */
