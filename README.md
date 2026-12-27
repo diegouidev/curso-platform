@@ -61,6 +61,9 @@ tempo de estudo e anotações.
   cursos" ao importar). Cada subpasta vira um curso, importado um de cada vez, e o pacote ganha
   uma página com capa, totais, busca e os cursos numerados, em lista ou grade. No início ele
   aparece como um card só; a sincronização diária acha cursos novos dentro dele.
+- **Limpar títulos**: em Configurações, uma lista de termos (como "Catálogo Telegram
+  @canal", que quem repostou o curso pôs em todo arquivo) sai de todos os títulos vindos do
+  Drive, nos que já existem e nas próximas importações.
 
 ---
 

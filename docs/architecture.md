@@ -527,3 +527,22 @@ cada subpasta direta é um `Course` comum, com `bundle` e `bundle_order`.
   navegador) e o andamento da importação, atualizando a cada 2 s enquanto há curso na fila ou
   importando. Um curso sem capa própria mostra o título sobre a capa do pacote, esmaecida. A
   página do curso volta para o pacote.
+
+### 20. Termos removidos dos títulos
+
+Cursos repostados costumam trazer a assinatura de quem repostou em todo nome de arquivo e
+pasta ("… - Catálogo Telegram @canal"). `StudyPreferences.title_removals` guarda os termos, um
+por linha (Configurações → Limpar títulos).
+
+- **Na origem:** `naming.make_title(..., remove=terms)` tira os termos de todo título que vem
+  do Drive: curso, pacote, módulo, seção, aula e material, na importação, na sincronização e
+  ao restaurar um título. A comparação ignora maiúsculas e acentos; separadores, espaços e
+  parênteses vazios que sobram são limpos ("Aula 5 - Linux - Catálogo…" vira "Aula 5 -
+  Linux"). Um título que ficaria vazio fica como estava.
+- **No que já existe:** salvar a lista chama `titles.apply_removals`, que limpa os títulos
+  salvos. Títulos editados à mão (`title_is_custom`) não mudam; seções, que vêm de nomes de
+  pasta, sempre. Tirar um termo da lista não o devolve na hora: a próxima sincronização
+  reconstrói os títulos a partir dos nomes do Drive.
+- **Migração 0008:** em instalações que já tinham cursos, a lista começa com "Catálogo
+  Telegram", "@listagemcursos" e "@mestredoscursoss", e os títulos existentes são limpos.
+  Bancos novos começam com a lista vazia.
