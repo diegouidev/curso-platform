@@ -4,7 +4,10 @@ import { useEffect, useId, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-import type { Course } from "./api";
+import type { Progress } from "./api";
+
+/** A course or a bundle: both have progress and tags (a bundle's are its courses'). */
+type Filterable = { progress: Progress; tags: string[] };
 
 const STORAGE_KEY = "dashboard:course-filters";
 
@@ -20,13 +23,13 @@ export type CourseFilter = { status: Status; tag: string | null };
 
 const DEFAULT_FILTER: CourseFilter = { status: "all", tag: null };
 
-function courseStatus(course: Course): Exclude<Status, "all"> {
+function courseStatus(course: Filterable): Exclude<Status, "all"> {
   const { lessons_total: total, lessons_completed: done } = course.progress;
   if (total > 0 && done === total) return "done";
   return done > 0 ? "in_progress" : "not_started";
 }
 
-export function applyCourseFilter(courses: Course[], filter: CourseFilter): Course[] {
+export function applyCourseFilter<T extends Filterable>(courses: T[], filter: CourseFilter): T[] {
   return courses.filter(
     (course) =>
       (filter.status === "all" || courseStatus(course) === filter.status) &&
@@ -64,7 +67,7 @@ export function CourseFilters({
   filter,
   onChange,
 }: {
-  courses: Course[];
+  courses: Filterable[];
   filter: CourseFilter;
   onChange: (filter: CourseFilter) => void;
 }) {

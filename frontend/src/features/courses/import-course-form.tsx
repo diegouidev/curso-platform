@@ -132,13 +132,18 @@ export function ImportCourseForm({ onImported, disabled, autoFocus }: Props) {
 
 /** A failed import/relink request: Google problems, folder already imported, bad link. */
 export function ImportError({ id, error }: { id: string; error: ApiError }) {
-  const body = error.body as { course_id?: number } | undefined;
+  const body = error.body as { course_id?: number; bundle_id?: number } | undefined;
   return (
     <p id={id} role="alert" className="text-sm text-destructive">
       {(error.code && GOOGLE_ERROR_MESSAGES[error.code]) || error.message}{" "}
       {error.code === "course_exists" && body?.course_id && (
         <Link href={`/courses/${body.course_id}`} className="font-medium underline">
           Abrir o curso
+        </Link>
+      )}
+      {error.code === "bundle_exists" && body?.bundle_id && (
+        <Link href={`/bundles/${body.bundle_id}`} className="font-medium underline">
+          Abrir o pacote
         </Link>
       )}
       {error.code && GOOGLE_RECONNECT_CODES.has(error.code) && (

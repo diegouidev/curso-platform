@@ -89,12 +89,22 @@ function CourseView({ course }: { course: CourseDetail }) {
     <div className="grid grid-cols-1 gap-6 sm:gap-8">
       <JobFinishedToast course={course} />
       <div className="grid gap-4">
-        <Link
-          href="/"
-          className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" /> Cursos
-        </Link>
+        {course.bundle ? (
+          <Link
+            href={`/bundles/${course.bundle.id}`}
+            className="flex w-fit max-w-full items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="size-4 shrink-0" />
+            <span className="truncate">{course.bundle.title}</span>
+          </Link>
+        ) : (
+          <Link
+            href="/"
+            className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" /> Cursos
+          </Link>
+        )}
         <header className="grid grid-cols-1 gap-4 lg:flex lg:items-start lg:justify-between">
           <div className="grid min-w-0 gap-1.5">
             <h1 className="text-xl font-semibold tracking-tight text-balance sm:text-2xl">

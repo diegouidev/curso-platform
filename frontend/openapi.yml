@@ -73,6 +73,175 @@ paths:
           description: ''
         '401':
           description: Sessão expirada. Faça login novamente.
+  /api/bundles:
+    get:
+      operationId: bundles_list
+      tags:
+      - bundles
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Bundle'
+          description: ''
+  /api/bundles/{id}:
+    get:
+      operationId: bundles_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - bundles
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundleDetail'
+          description: ''
+    patch:
+      operationId: bundles_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - bundles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedBundleUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedBundleUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedBundleUpdateRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundleDetail'
+          description: ''
+  /api/bundles/{id}/sync:
+    post:
+      operationId: bundles_sync_create
+      description: |-
+        Lists the bundle folder again (new sub-folders become courses) and syncs every course,
+        one after another, in the background.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - bundles
+      security:
+      - jwtAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundleDetail'
+          description: ''
+        '409':
+          description: Running.
+  /api/bundles/{id}/thumbnail:
+    put:
+      operationId: bundles_thumbnail_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - bundles
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ThumbnailUploadRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundleDetail'
+          description: ''
+    delete:
+      operationId: bundles_thumbnail_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - bundles
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundleDetail'
+          description: ''
+  /api/bundles/import:
+    post:
+      operationId: bundles_import_create
+      description: |-
+        Imports a folder of courses: each sub-folder becomes a course of the bundle, created
+        right away; their imports then run one after another in the background.
+      tags:
+      - bundles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourseImportRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CourseImportRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CourseImportRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundleImportResponse'
+          description: ''
+        '400':
+          description: 'No sub-folders: not a bundle.'
+        '409':
+          description: Folder already imported as a bundle.
   /api/continue:
     get:
       operationId: continue_retrieve
@@ -1052,6 +1221,217 @@ components:
           description: JSON exported by GET /api/export.
       required:
       - file
+    Bundle:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        title_is_custom:
+          type: boolean
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        drive_folder_id:
+          type: string
+          readOnly: true
+        drive_name_original:
+          type: string
+          readOnly: true
+        drive_url:
+          type: string
+          readOnly: true
+        thumbnail_url:
+          type: string
+          nullable: true
+          readOnly: true
+        is_archived:
+          type: boolean
+          readOnly: true
+        clean_titles:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        last_synced_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When its sub-folders (courses) were last listed.
+        courses_count:
+          type: integer
+          readOnly: true
+        courses_imported:
+          type: integer
+          readOnly: true
+          description: Courses imported at least once (the rest are queued or failed).
+        progress:
+          allOf:
+          - $ref: '#/components/schemas/Progress'
+          readOnly: true
+          description: All courses added up.
+        running:
+          type: boolean
+          readOnly: true
+          description: An import/sync run is going on.
+        tags:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          description: Every tag of its courses.
+      required:
+      - clean_titles
+      - courses_count
+      - courses_imported
+      - created_at
+      - description
+      - drive_folder_id
+      - drive_name_original
+      - drive_url
+      - id
+      - is_archived
+      - last_synced_at
+      - progress
+      - running
+      - tags
+      - thumbnail_url
+      - title
+      - title_is_custom
+    BundleDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        title_is_custom:
+          type: boolean
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        drive_folder_id:
+          type: string
+          readOnly: true
+        drive_name_original:
+          type: string
+          readOnly: true
+        drive_url:
+          type: string
+          readOnly: true
+        thumbnail_url:
+          type: string
+          nullable: true
+          readOnly: true
+        is_archived:
+          type: boolean
+          readOnly: true
+        clean_titles:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        last_synced_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When its sub-folders (courses) were last listed.
+        courses_count:
+          type: integer
+          readOnly: true
+        courses_imported:
+          type: integer
+          readOnly: true
+          description: Courses imported at least once (the rest are queued or failed).
+        progress:
+          allOf:
+          - $ref: '#/components/schemas/Progress'
+          readOnly: true
+          description: All courses added up.
+        running:
+          type: boolean
+          readOnly: true
+          description: An import/sync run is going on.
+        tags:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          description: Every tag of its courses.
+        courses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Course'
+          readOnly: true
+          description: In the bundle's order.
+      required:
+      - clean_titles
+      - courses
+      - courses_count
+      - courses_imported
+      - created_at
+      - description
+      - drive_folder_id
+      - drive_name_original
+      - drive_url
+      - id
+      - is_archived
+      - last_synced_at
+      - progress
+      - running
+      - tags
+      - thumbnail_url
+      - title
+      - title_is_custom
+    BundleImportResponse:
+      type: object
+      properties:
+        bundle:
+          $ref: '#/components/schemas/BundleDetail'
+        created:
+          type: integer
+          description: New courses (sub-folders).
+        attached:
+          type: integer
+          description: Courses already imported, now in the bundle.
+        loose_videos:
+          type: integer
+          description: 'Videos loose in the bundle folder, outside any course folder:
+            left out.'
+        duplicate_course_id:
+          type: integer
+          nullable: true
+          description: This same folder was imported before as a single course (to
+            archive).
+      required:
+      - attached
+      - bundle
+      - created
+      - duplicate_course_id
+      - loose_videos
+    BundleRef:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+      required:
+      - id
+      - title
     CardLesson:
       type: object
       properties:
@@ -1209,6 +1589,20 @@ components:
           description: When the Drive folder was found unreadable (deleted, or no
             longer shared with the connected account). Cleared once it reads again.
             See courses/access.py.
+        bundle:
+          allOf:
+          - $ref: '#/components/schemas/BundleRef'
+          readOnly: true
+          nullable: true
+        bundle_order:
+          type: integer
+          readOnly: true
+          description: Position in the bundle (natural order of the folder names).
+        queued:
+          type: boolean
+          readOnly: true
+          description: 'In a bundle, never imported and not started yet: waiting for
+            its turn.'
         progress:
           allOf:
           - $ref: '#/components/schemas/Progress'
@@ -1223,6 +1617,8 @@ components:
           nullable: true
           readOnly: true
       required:
+      - bundle
+      - bundle_order
       - clean_titles
       - created_at
       - description
@@ -1237,6 +1633,7 @@ components:
       - new_lessons
       - plan
       - progress
+      - queued
       - tags
       - target_date
       - thumbnail_url
@@ -1313,6 +1710,20 @@ components:
           description: When the Drive folder was found unreadable (deleted, or no
             longer shared with the connected account). Cleared once it reads again.
             See courses/access.py.
+        bundle:
+          allOf:
+          - $ref: '#/components/schemas/BundleRef'
+          readOnly: true
+          nullable: true
+        bundle_order:
+          type: integer
+          readOnly: true
+          description: Position in the bundle (natural order of the folder names).
+        queued:
+          type: boolean
+          readOnly: true
+          description: 'In a bundle, never imported and not started yet: waiting for
+            its turn.'
         progress:
           allOf:
           - $ref: '#/components/schemas/Progress'
@@ -1332,6 +1743,8 @@ components:
             $ref: '#/components/schemas/Module'
           readOnly: true
       required:
+      - bundle
+      - bundle_order
       - clean_titles
       - created_at
       - description
@@ -1347,6 +1760,7 @@ components:
       - new_lessons
       - plan
       - progress
+      - queued
       - tags
       - target_date
       - thumbnail_url
@@ -2151,6 +2565,18 @@ components:
     NullEnum:
       enum:
       - null
+    PatchedBundleUpdateRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          description: Empty string restores the title from the Drive folder name.
+          maxLength: 255
+        description:
+          type: string
+        is_archived:
+          type: boolean
+          description: Archives (or brings back) every course of the bundle too.
     PatchedCourseUpdateRequest:
       type: object
       properties:

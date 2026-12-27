@@ -68,6 +68,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["bundles_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bundles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["bundles_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["bundles_partial_update"];
+        trace?: never;
+    };
+    "/api/bundles/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Lists the bundle folder again (new sub-folders become courses) and syncs every course,
+         *     one after another, in the background.
+         */
+        post: operations["bundles_sync_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bundles/{id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["bundles_thumbnail_update"];
+        post?: never;
+        delete: operations["bundles_thumbnail_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bundles/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Imports a folder of courses: each sub-folder becomes a course of the bundle, created
+         *     right away; their imports then run one after another in the background.
+         */
+        post: operations["bundles_import_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/continue": {
         parameters: {
             query?: never;
@@ -680,6 +768,79 @@ export interface components {
              */
             file: string;
         };
+        Bundle: {
+            readonly id: number;
+            readonly title: string;
+            readonly title_is_custom: boolean;
+            readonly description: string;
+            readonly drive_folder_id: string;
+            readonly drive_name_original: string;
+            readonly drive_url: string;
+            readonly thumbnail_url: string | null;
+            readonly is_archived: boolean;
+            readonly clean_titles: boolean;
+            /** Format: date-time */
+            readonly created_at: string;
+            /**
+             * Format: date-time
+             * @description When its sub-folders (courses) were last listed.
+             */
+            readonly last_synced_at: string | null;
+            readonly courses_count: number;
+            /** @description Courses imported at least once (the rest are queued or failed). */
+            readonly courses_imported: number;
+            /** @description All courses added up. */
+            readonly progress: components["schemas"]["Progress"];
+            /** @description An import/sync run is going on. */
+            readonly running: boolean;
+            /** @description Every tag of its courses. */
+            readonly tags: string[];
+        };
+        BundleDetail: {
+            readonly id: number;
+            readonly title: string;
+            readonly title_is_custom: boolean;
+            readonly description: string;
+            readonly drive_folder_id: string;
+            readonly drive_name_original: string;
+            readonly drive_url: string;
+            readonly thumbnail_url: string | null;
+            readonly is_archived: boolean;
+            readonly clean_titles: boolean;
+            /** Format: date-time */
+            readonly created_at: string;
+            /**
+             * Format: date-time
+             * @description When its sub-folders (courses) were last listed.
+             */
+            readonly last_synced_at: string | null;
+            readonly courses_count: number;
+            /** @description Courses imported at least once (the rest are queued or failed). */
+            readonly courses_imported: number;
+            /** @description All courses added up. */
+            readonly progress: components["schemas"]["Progress"];
+            /** @description An import/sync run is going on. */
+            readonly running: boolean;
+            /** @description Every tag of its courses. */
+            readonly tags: string[];
+            /** @description In the bundle's order. */
+            readonly courses: components["schemas"]["Course"][];
+        };
+        BundleImportResponse: {
+            bundle: components["schemas"]["BundleDetail"];
+            /** @description New courses (sub-folders). */
+            created: number;
+            /** @description Courses already imported, now in the bundle. */
+            attached: number;
+            /** @description Videos loose in the bundle folder, outside any course folder: left out. */
+            loose_videos: number;
+            /** @description This same folder was imported before as a single course (to archive). */
+            duplicate_course_id: number | null;
+        };
+        BundleRef: {
+            id: number;
+            title: string;
+        };
         CardLesson: {
             readonly id: number;
             readonly title: string;
@@ -742,6 +903,11 @@ export interface components {
              * @description When the Drive folder was found unreadable (deleted, or no longer shared with the connected account). Cleared once it reads again. See courses/access.py.
              */
             readonly folder_access_lost_at: string | null;
+            readonly bundle: components["schemas"]["BundleRef"] | null;
+            /** @description Position in the bundle (natural order of the folder names). */
+            readonly bundle_order: number;
+            /** @description In a bundle, never imported and not started yet: waiting for its turn. */
+            readonly queued: boolean;
             readonly progress: components["schemas"]["Progress"];
             readonly plan: components["schemas"]["CoursePlan"];
             readonly latest_job: components["schemas"]["ImportJob"] | null;
@@ -780,6 +946,11 @@ export interface components {
              * @description When the Drive folder was found unreadable (deleted, or no longer shared with the connected account). Cleared once it reads again. See courses/access.py.
              */
             readonly folder_access_lost_at: string | null;
+            readonly bundle: components["schemas"]["BundleRef"] | null;
+            /** @description Position in the bundle (natural order of the folder names). */
+            readonly bundle_order: number;
+            /** @description In a bundle, never imported and not started yet: waiting for its turn. */
+            readonly queued: boolean;
             readonly progress: components["schemas"]["Progress"];
             readonly plan: components["schemas"]["CoursePlan"];
             readonly latest_job: components["schemas"]["ImportJob"] | null;
@@ -1056,6 +1227,13 @@ export interface components {
         };
         /** @enum {unknown} */
         NullEnum: null;
+        PatchedBundleUpdateRequest: {
+            /** @description Empty string restores the title from the Drive folder name. */
+            title?: string;
+            description?: string;
+            /** @description Archives (or brings back) every course of the bundle too. */
+            is_archived?: boolean;
+        };
         PatchedCourseUpdateRequest: {
             /** @description Empty string restores the title from the Drive folder name. */
             title?: string;
@@ -1427,6 +1605,186 @@ export interface operations {
             };
             /** @description Sessão expirada. Faça login novamente. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    bundles_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bundle"][];
+                };
+            };
+        };
+    };
+    bundles_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleDetail"];
+                };
+            };
+        };
+    };
+    bundles_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedBundleUpdateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedBundleUpdateRequest"];
+                "multipart/form-data": components["schemas"]["PatchedBundleUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleDetail"];
+                };
+            };
+        };
+    };
+    bundles_sync_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleDetail"];
+                };
+            };
+            /** @description Running. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    bundles_thumbnail_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ThumbnailUploadRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleDetail"];
+                };
+            };
+        };
+    };
+    bundles_thumbnail_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleDetail"];
+                };
+            };
+        };
+    };
+    bundles_import_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourseImportRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["CourseImportRequest"];
+                "multipart/form-data": components["schemas"]["CourseImportRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleImportResponse"];
+                };
+            };
+            /** @description No sub-folders: not a bundle. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Folder already imported as a bundle. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
