@@ -27,7 +27,7 @@ from apps.core.exceptions import AppError
 from apps.drive.client import DriveClient
 
 from . import jobs
-from .models import Bundle, Course, ImportJob
+from .models import Bundle, Course, ImportJob, StudyPreferences
 from .naming import is_video, make_title, natural_key
 from .scanner import _Entry, _resolve, get_root_folder
 
@@ -86,6 +86,7 @@ class Discovery:
 def apply_listing(bundle: Bundle, listing: Listing) -> Discovery:
     """Creates the courses of new sub-folders, attaches existing ones, keeps the order."""
     result = Discovery(loose_videos=listing.loose_videos)
+    remove = StudyPreferences.load().removal_terms
     ids = [folder.id for folder in listing.folders]
     existing = {
         course.drive_folder_id: course for course in Course.objects.filter(drive_folder_id__in=ids)
@@ -93,7 +94,9 @@ def apply_listing(bundle: Bundle, listing: Listing) -> Discovery:
     with transaction.atomic():
         bundle.drive_name_original = listing.root.name
         if not bundle.title_is_custom:
-            bundle.title = make_title(listing.root.name, is_file=False, clean=bundle.clean_titles)
+            bundle.title = make_title(
+                listing.root.name, is_file=False, clean=bundle.clean_titles, remove=remove
+            )
         bundle.last_synced_at = timezone.now()
         bundle.save(update_fields=["drive_name_original", "title", "last_synced_at"])
 
@@ -103,7 +106,9 @@ def apply_listing(bundle: Bundle, listing: Listing) -> Discovery:
                 course = Course.objects.create(
                     drive_folder_id=folder.id,
                     drive_name_original=folder.name,
-                    title=make_title(folder.name, is_file=False, clean=bundle.clean_titles),
+                    title=make_title(
+                        folder.name, is_file=False, clean=bundle.clean_titles, remove=remove
+                    ),
                     clean_titles=bundle.clean_titles,
                     is_archived=bundle.is_archived,
                     bundle=bundle,

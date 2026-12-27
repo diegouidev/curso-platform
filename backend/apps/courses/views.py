@@ -23,7 +23,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from apps.accounts.authentication import RefreshCookieAuthentication
 from apps.drive.client import drive_client, open_media
 
-from . import access, backup, bundles, cards, jobs, organize, planning, reminders, video
+from . import access, backup, bundles, cards, jobs, organize, planning, reminders, titles, video
 from . import progress as study
 from .models import (
     Bundle,
@@ -140,7 +140,12 @@ class CourseImportView(APIView):
         course = Course.objects.create(
             drive_folder_id=root.id,
             drive_name_original=root.name,
-            title=make_title(root.name, is_file=False, clean=clean),
+            title=make_title(
+                root.name,
+                is_file=False,
+                clean=clean,
+                remove=StudyPreferences.load().removal_terms,
+            ),
             clean_titles=clean,
         )
         job = jobs.create_job(course, ImportJob.Kind.IMPORT)
@@ -328,11 +333,14 @@ class StudyPreferencesView(APIView):
         tags=["preferences"],
     )
     def patch(self, request: Request) -> Response:
-        serializer = StudyPreferencesSerializer(
-            StudyPreferences.load(), data=request.data, partial=True
-        )
+        preferences = StudyPreferences.load()
+        before = preferences.removal_terms
+        serializer = StudyPreferencesSerializer(preferences, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        if preferences.removal_terms != before:
+            # New terms come off the titles already saved right away (titles.py).
+            titles.apply_removals(preferences.removal_terms)
         return Response(serializer.data)
 
 
@@ -796,7 +804,12 @@ class BundleImportView(APIView):
         bundle = Bundle.objects.create(
             drive_folder_id=listing.root.id,
             drive_name_original=listing.root.name,
-            title=make_title(listing.root.name, is_file=False, clean=clean),
+            title=make_title(
+                listing.root.name,
+                is_file=False,
+                clean=clean,
+                remove=StudyPreferences.load().removal_terms,
+            ),
             clean_titles=clean,
         )
         found = bundles.apply_listing(bundle, listing)
@@ -835,6 +848,7 @@ class BundleDetailView(APIView):
                     bundle.drive_name_original or bundle.title,
                     is_file=False,
                     clean=bundle.clean_titles,
+                    remove=StudyPreferences.load().removal_terms,
                 )
                 bundle.title_is_custom = False
         if "description" in data:

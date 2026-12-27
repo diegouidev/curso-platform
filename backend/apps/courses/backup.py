@@ -40,6 +40,7 @@ PREFERENCE_FIELDS = [
     "reminder_time",
     "auto_sync",
     "autoplay_next",
+    "title_removals",
 ]
 CARD_FIELDS = ["ease", "interval_days", "repetitions", "lapses", "due_on", "last_reviewed_at"]
 

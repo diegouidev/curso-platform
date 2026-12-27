@@ -9,7 +9,7 @@ from rest_framework import status
 
 from apps.core.exceptions import AppError
 
-from .models import Course, Lesson, Module
+from .models import Course, Lesson, Module, StudyPreferences
 from .naming import natural_key, path_key
 from .sync import PATH_SEPARATOR, drive_lesson_titles, drive_module_title
 
@@ -30,6 +30,7 @@ def drive_title_of_lesson(lesson: Lesson) -> str:
         lesson.mime_type,
         _lesson_path(lesson),
         clean=lesson.module.course.clean_titles,
+        remove=StudyPreferences.load().removal_terms,
     )[1]
 
 
@@ -39,6 +40,7 @@ def drive_title_of_module(module: Module) -> str:
         module.drive_name_original or module.title,
         is_root=module.drive_folder_id == course.drive_folder_id,
         clean=course.clean_titles,
+        remove=StudyPreferences.load().removal_terms,
     )
 
 

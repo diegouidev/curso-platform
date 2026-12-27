@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Sequence
 
 _ID = r"[A-Za-z0-9_-]{10,}"
 _FOLDER_LINK_PATTERNS = [
@@ -84,10 +85,61 @@ def clean_title(name: str, *, is_file: bool) -> str:
     return title or name
 
 
-def make_title(name: str, *, is_file: bool, clean: bool) -> str:
-    if clean:
-        return clean_title(name, is_file=is_file)
-    return strip_extension(name) if is_file else name
+def make_title(name: str, *, is_file: bool, clean: bool, remove: Sequence[str] = ()) -> str:
+    """`remove`: terms to drop from the title (StudyPreferences.removal_terms), such as a
+    channel name a re-uploader appended to every file."""
+    title = (
+        clean_title(name, is_file=is_file)
+        if clean
+        else (strip_extension(name) if is_file else name)
+    )
+    return remove_terms(title, remove)
+
+
+# What's left dangling around a removed term: "Aula 5 - Linux - " -> "Aula 5 - Linux".
+_EDGE_SEPARATORS = " \t-\u2013\u2014|:_,;\u00b7\u2022"  # en/em dashes, middle dot, bullet
+_REPEATED_SEPARATORS = re.compile(r"\s*([-\u2013\u2014|])(?:\s*[-\u2013\u2014|])+\s*")
+_EMPTY_BRACKETS = re.compile(r"\(\s*\)|\[\s*\]|\{\s*\}")
+
+
+def _fold_with_positions(text: str) -> tuple[str, list[int]]:
+    """Folded text and, for each folded char, the index of the original char it came from."""
+    chars: list[str] = []
+    positions: list[int] = []
+    for index, char in enumerate(text):
+        for part in unicodedata.normalize("NFKD", char):
+            if unicodedata.combining(part):
+                continue
+            folded = part.casefold()
+            chars.append(folded)
+            positions.extend([index] * len(folded))
+    return "".join(chars), positions
+
+
+def remove_terms(text: str, terms: Sequence[str]) -> str:
+    """Drops every occurrence of the terms, ignoring case and accents, then the spaces,
+    separators and empty brackets left behind. A title that would end up empty stays."""
+    if not text or not terms:
+        return text
+    folded, positions = _fold_with_positions(text)
+    drop = [False] * len(text)
+    for term in terms:
+        needle = _fold(term).strip()
+        if not needle:
+            continue
+        start = folded.find(needle)
+        while start != -1:
+            end = start + len(needle)
+            for index in range(positions[start], positions[end - 1] + 1):
+                drop[index] = True
+            start = folded.find(needle, end)
+    if not any(drop):
+        return text
+    result = "".join(char for char, dropped in zip(text, drop, strict=True) if not dropped)
+    result = _EMPTY_BRACKETS.sub(" ", result)
+    result = _REPEATED_SEPARATORS.sub(r" \1 ", result)
+    result = _SPACES.sub(" ", result).strip(_EDGE_SEPARATORS)
+    return result or text
 
 
 def is_video(mime_type: str, name: str) -> bool:

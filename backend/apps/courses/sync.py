@@ -14,14 +14,14 @@ Rules:
 """
 
 from collections import defaultdict
-from collections.abc import Callable, Hashable, Iterable
+from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass, field
 
 from django.db import transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 
-from .models import Attachment, Course, Lesson, Module
+from .models import Attachment, Course, Lesson, Module, StudyPreferences
 from .naming import fold_name, make_title, natural_key, path_key, stem_key
 from .scanner import ScannedFile, ScannedModule, ScanResult
 
@@ -56,12 +56,14 @@ def _repeats(title: str, folder: str) -> bool:
     return t.startswith(f) and (len(t) == len(f) or not t[len(f)].isalnum())
 
 
-def drive_file_title(name: str, mime_type: str, path: list[str], *, clean: bool) -> str:
+def drive_file_title(
+    name: str, mime_type: str, path: list[str], *, clean: bool, remove: Sequence[str] = ()
+) -> str:
     """Title derived from the Drive: nested folders prefix it ("Parte 1 / Aula 3")."""
-    title = make_title(name, is_file=not _is_native_doc(mime_type), clean=clean)
+    title = make_title(name, is_file=not _is_native_doc(mime_type), clean=clean, remove=remove)
     if not path:
         return title
-    folders = [make_title(part, is_file=False, clean=clean) for part in path]
+    folders = [make_title(part, is_file=False, clean=clean, remove=remove) for part in path]
     if clean and _repeats(title, folders[-1]):
         # "01 - Welcome / 01 - Welcome - Parte 1" reads better as "01 - Welcome - Parte 1".
         folders.pop()
@@ -69,26 +71,26 @@ def drive_file_title(name: str, mime_type: str, path: list[str], *, clean: bool)
 
 
 def drive_lesson_titles(
-    name: str, mime_type: str, path: list[str], *, clean: bool
+    name: str, mime_type: str, path: list[str], *, clean: bool, remove: Sequence[str] = ()
 ) -> tuple[str, str]:
     """(section, title) of a lesson: the first sub-folder below the module is its section,
     deeper folders still prefix the title ("Parte 1" + "Extras / Aula 3")."""
-    section = make_title(path[0], is_file=False, clean=clean) if path else ""
-    return section, drive_file_title(name, mime_type, path[1:], clean=clean)
+    section = make_title(path[0], is_file=False, clean=clean, remove=remove) if path else ""
+    return section, drive_file_title(name, mime_type, path[1:], clean=clean, remove=remove)
 
 
-def drive_module_title(name: str, *, is_root: bool, clean: bool) -> str:
+def drive_module_title(name: str, *, is_root: bool, clean: bool, remove: Sequence[str] = ()) -> str:
     if is_root:
         return GENERAL_MODULE_TITLE
-    return make_title(name, is_file=False, clean=clean)
+    return make_title(name, is_file=False, clean=clean, remove=remove)
 
 
-def _file_title(file: ScannedFile, clean: bool) -> str:
-    return drive_file_title(file.name, file.mime_type, file.path, clean=clean)
+def _file_title(file: ScannedFile, clean: bool, remove: Sequence[str]) -> str:
+    return drive_file_title(file.name, file.mime_type, file.path, clean=clean, remove=remove)
 
 
-def _module_title(module: ScannedModule, clean: bool) -> str:
-    return drive_module_title(module.name, is_root=module.is_root, clean=clean)
+def _module_title(module: ScannedModule, clean: bool, remove: Sequence[str]) -> str:
+    return drive_module_title(module.name, is_root=module.is_root, clean=clean, remove=remove)
 
 
 def _sort_files(files: list[ScannedFile]) -> list[ScannedFile]:
@@ -121,6 +123,7 @@ class _Syncer:
         self.course = course
         self.scan = scan
         self.clean = course.clean_titles
+        self.remove = StudyPreferences.load().removal_terms
         self.stats = SyncStats()
         self.modules = {m.drive_folder_id: m for m in course.modules.all()}
         self.lessons = {
@@ -160,7 +163,9 @@ class _Syncer:
         course.drive_folder_id = self.scan.root_id
         course.drive_name_original = self.scan.root_name
         if not course.title_is_custom:
-            course.title = make_title(self.scan.root_name, is_file=False, clean=self.clean)
+            course.title = make_title(
+                self.scan.root_name, is_file=False, clean=self.clean, remove=self.remove
+            )
         course.last_imported_at = timezone.now()
         course.folder_access_lost_at = None  # the folder was just read
         course.save(
@@ -258,7 +263,7 @@ class _Syncer:
         self, scanned: ScannedModule, index: int, next_order: int
     ) -> tuple[Module, int]:
         self.seen_modules.add(scanned.folder_id)
-        title = _module_title(scanned, self.clean)
+        title = _module_title(scanned, self.clean, self.remove)
         module = self.modules.get(scanned.folder_id)
 
         if module is None:
@@ -309,7 +314,9 @@ class _Syncer:
     def _upsert_lesson(
         self, lesson: Lesson | None, module: Module, file: ScannedFile, order: int
     ) -> Lesson:
-        section, title = drive_lesson_titles(file.name, file.mime_type, file.path, clean=self.clean)
+        section, title = drive_lesson_titles(
+            file.name, file.mime_type, file.path, clean=self.clean, remove=self.remove
+        )
         fields = {
             "module": module,
             "drive_name_original": file.name,
@@ -356,7 +363,7 @@ class _Syncer:
                 {"lesson": lesson, "module": None} if lesson else {"lesson": None, "module": module}
             )
             values = {
-                "title": _file_title(file, self.clean),
+                "title": _file_title(file, self.clean, self.remove),
                 "mime_type": file.mime_type,
                 "order": index,
                 **owner,

@@ -365,6 +365,7 @@ class CourseUpdateSerializer(serializers.ModelSerializer):
                     instance.drive_name_original or instance.title,
                     is_file=False,
                     clean=validated_data.get("clean_titles", instance.clean_titles),
+                    remove=StudyPreferences.load().removal_terms,
                 )
                 instance.title_is_custom = False
         return super().update(instance, validated_data)
@@ -619,6 +620,7 @@ class StudyPreferencesSerializer(serializers.ModelSerializer):
             "reminder_channels",
             "auto_sync",
             "autoplay_next",
+            "title_removals",
         ]
 
     @extend_schema_field(

@@ -346,6 +346,7 @@ def test_preferences_defaults_and_update(auth_client):
         "reminder_channels": [],
         "auto_sync": True,
         "autoplay_next": True,
+        "title_removals": "",
     }
 
     response = auth_client.patch(

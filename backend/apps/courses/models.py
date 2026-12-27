@@ -250,6 +250,11 @@ class StudyPreferences(models.Model):
             "completing this one."
         ),
     )
+    title_removals = models.TextField(
+        blank=True,
+        help_text="One term per line, removed from every title that comes from the Drive "
+        "(e.g. a channel name a re-uploader appended to each file).",
+    )
 
     class Meta:
         constraints = [
@@ -258,6 +263,10 @@ class StudyPreferences(models.Model):
 
     def __str__(self) -> str:
         return "Study preferences"
+
+    @property
+    def removal_terms(self) -> tuple[str, ...]:
+        return tuple(line.strip() for line in self.title_removals.splitlines() if line.strip())
 
     @classmethod
     def load(cls) -> "StudyPreferences":
