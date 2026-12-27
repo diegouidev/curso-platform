@@ -27,6 +27,9 @@ for (const scheme of ["light", "dark"] as const) {
     });
 
     test("telas principais", async ({ page, seed }) => {
+      // 8 pages, each loaded to network idle and scanned: as the first test of a run (cold
+      // server) it can pass the default 45 s.
+      test.slow();
       const s = await seed();
       const pages: [string, string][] = [
         ["/", "Olá, e2e"],
