@@ -1,6 +1,11 @@
 from django.urls import path
 
 from .views import (
+    BundleDetailView,
+    BundleImportView,
+    BundleListView,
+    BundleSyncView,
+    BundleThumbnailView,
     ContinueView,
     CourseAccessCheckView,
     CourseDetailView,
@@ -47,6 +52,11 @@ urlpatterns = [
     path("courses/<int:pk>/recap", CourseRecapView.as_view(), name="course-recap"),
     path("courses/<int:pk>/notebook", CourseNotebookView.as_view(), name="course-notebook"),
     path("import-jobs/<int:pk>", ImportJobView.as_view(), name="import-job-detail"),
+    path("bundles", BundleListView.as_view(), name="bundle-list"),
+    path("bundles/import", BundleImportView.as_view(), name="bundle-import"),
+    path("bundles/<int:pk>", BundleDetailView.as_view(), name="bundle-detail"),
+    path("bundles/<int:pk>/sync", BundleSyncView.as_view(), name="bundle-sync"),
+    path("bundles/<int:pk>/thumbnail", BundleThumbnailView.as_view(), name="bundle-thumbnail"),
     path("lessons/<int:pk>", LessonUpdateView.as_view(), name="lesson-detail"),
     path("modules/<int:pk>", ModuleUpdateView.as_view(), name="module-detail"),
     path("reorder", ReorderView.as_view(), name="reorder"),

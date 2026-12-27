@@ -6,6 +6,7 @@ from . import cards, planning, video
 from . import progress as study
 from .models import (
     Attachment,
+    Bundle,
     Course,
     ImportJob,
     Lesson,
@@ -205,6 +206,11 @@ class CoursePlanSerializer(serializers.Serializer):
     )
 
 
+class BundleRefSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    title = serializers.CharField()
+
+
 class CourseSerializer(serializers.ModelSerializer):
     """Expects the with_progress() annotations. `plans` in the context (course id -> plan)
     avoids one query per course in lists."""
@@ -217,6 +223,10 @@ class CourseSerializer(serializers.ModelSerializer):
     tags = serializers.SlugRelatedField(slug_field="name", many=True, read_only=True)
     new_lessons = serializers.IntegerField(
         read_only=True, help_text="Lessons added by syncs since the last 'seen', not opened."
+    )
+    bundle = BundleRefSerializer(allow_null=True, read_only=True)
+    queued = serializers.SerializerMethodField(
+        help_text="In a bundle, never imported and not started yet: waiting for its turn."
     )
 
     class Meta:
@@ -238,11 +248,24 @@ class CourseSerializer(serializers.ModelSerializer):
             "target_date",
             "new_lessons",
             "folder_access_lost_at",
+            "bundle",
+            "bundle_order",
+            "queued",
             "progress",
             "plan",
             "latest_job",
         ]
         read_only_fields = fields
+
+    def get_queued(self, obj: Course) -> bool:
+        return obj.bundle_id is not None and obj.last_imported_at is None and not self._jobs(obj)
+
+    @staticmethod
+    def _jobs(obj: Course) -> list[ImportJob]:
+        jobs = getattr(obj, "latest_jobs", None)
+        if jobs is None:
+            jobs = list(obj.import_jobs.order_by("-created_at")[:1])
+        return jobs
 
     @extend_schema_field(ProgressSerializer)
     def get_progress(self, obj: Course) -> dict:
@@ -262,9 +285,7 @@ class CourseSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(ImportJobSerializer(allow_null=True))
     def get_latest_job(self, obj: Course) -> dict | None:
-        jobs = getattr(obj, "latest_jobs", None)
-        if jobs is None:
-            jobs = list(obj.import_jobs.order_by("-created_at")[:1])
+        jobs = self._jobs(obj)
         if not jobs:
             return None
         jobs[0].fail_if_stale()
@@ -925,3 +946,118 @@ class RestoreStatsSerializer(serializers.Serializer):
 class AccessCheckSerializer(serializers.Serializer):
     checked = serializers.IntegerField(help_text="Courses whose folder was checked.")
     lost = CourseRefSerializer(many=True, help_text="Courses whose folder can't be read.")
+
+
+# --- Bundles ("pacotes") -------------------------------------------------------------------------
+
+
+def _bundle_courses(serializer: serializers.Serializer, bundle: Bundle) -> list[Course]:
+    """The bundle's courses, with the with_progress() annotations, from the view's context
+    (`courses_by_bundle`: bundle id -> courses in order)."""
+    return serializer.context.get("courses_by_bundle", {}).get(bundle.pk, [])
+
+
+class BundleSerializer(serializers.ModelSerializer):
+    thumbnail_url = serializers.SerializerMethodField()
+    drive_url = serializers.SerializerMethodField()
+    courses_count = serializers.SerializerMethodField()
+    courses_imported = serializers.SerializerMethodField(
+        help_text="Courses imported at least once (the rest are queued or failed)."
+    )
+    progress = serializers.SerializerMethodField(help_text="All courses added up.")
+    running = serializers.SerializerMethodField(help_text="An import/sync run is going on.")
+    tags = serializers.SerializerMethodField(help_text="Every tag of its courses.")
+
+    class Meta:
+        model = Bundle
+        fields = [
+            "id",
+            "title",
+            "title_is_custom",
+            "description",
+            "drive_folder_id",
+            "drive_name_original",
+            "drive_url",
+            "thumbnail_url",
+            "is_archived",
+            "clean_titles",
+            "created_at",
+            "last_synced_at",
+            "courses_count",
+            "courses_imported",
+            "progress",
+            "running",
+            "tags",
+        ]
+        read_only_fields = fields
+
+    def get_thumbnail_url(self, obj: Bundle) -> str | None:
+        return obj.thumbnail.url if obj.thumbnail else None
+
+    def get_drive_url(self, obj: Bundle) -> str:
+        return DRIVE_FOLDER_URL.format(obj.drive_folder_id)
+
+    def get_courses_count(self, obj: Bundle) -> int:
+        return len(_bundle_courses(self, obj))
+
+    def get_courses_imported(self, obj: Bundle) -> int:
+        return sum(1 for course in _bundle_courses(self, obj) if course.last_imported_at)
+
+    @extend_schema_field(ProgressSerializer)
+    def get_progress(self, obj: Bundle) -> dict:
+        courses = _bundle_courses(self, obj)
+        return progress_data(
+            total=sum(c.lessons_total for c in courses),
+            completed=sum(c.lessons_completed for c in courses),
+            duration_total=sum(c.duration_total for c in courses),
+            duration_completed=sum(c.duration_completed for c in courses),
+            with_duration=sum(c.lessons_with_duration for c in courses),
+        )
+
+    def get_running(self, obj: Bundle) -> bool:
+        from .bundles import is_running
+
+        return is_running(obj)
+
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
+    def get_tags(self, obj: Bundle) -> list[str]:
+        names = {tag.name for course in _bundle_courses(self, obj) for tag in course.tags.all()}
+        return sorted(names, key=fold)
+
+
+class BundleDetailSerializer(BundleSerializer):
+    courses = serializers.SerializerMethodField(help_text="In the bundle's order.")
+
+    class Meta(BundleSerializer.Meta):
+        fields = [*BundleSerializer.Meta.fields, "courses"]
+        read_only_fields = fields
+
+    @extend_schema_field(CourseSerializer(many=True))
+    def get_courses(self, obj: Bundle) -> list[dict]:
+        return CourseSerializer(_bundle_courses(self, obj), many=True, context=self.context).data
+
+
+class BundleUpdateSerializer(serializers.Serializer):
+    title = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=255,
+        help_text="Empty string restores the title from the Drive folder name.",
+    )
+    description = serializers.CharField(required=False, allow_blank=True)
+    is_archived = serializers.BooleanField(
+        required=False, help_text="Archives (or brings back) every course of the bundle too."
+    )
+
+
+class BundleImportResponseSerializer(serializers.Serializer):
+    bundle = BundleDetailSerializer()
+    created = serializers.IntegerField(help_text="New courses (sub-folders).")
+    attached = serializers.IntegerField(help_text="Courses already imported, now in the bundle.")
+    loose_videos = serializers.IntegerField(
+        help_text="Videos loose in the bundle folder, outside any course folder: left out."
+    )
+    duplicate_course_id = serializers.IntegerField(
+        allow_null=True,
+        help_text="This same folder was imported before as a single course (to archive).",
+    )

@@ -17,6 +17,32 @@ class Tag(models.Model):
         return self.name
 
 
+class Bundle(models.Model):
+    """A Drive folder of courses from the same school (a "pacote"): each sub-folder is a
+    course. It groups them on the dashboard and has its own page. See courses/bundles.py."""
+
+    title = models.CharField(max_length=255)
+    title_is_custom = models.BooleanField(default=False)
+    drive_folder_id = models.CharField(max_length=128, unique=True)
+    drive_name_original = models.CharField(max_length=255, blank=True)
+    thumbnail = models.ImageField(upload_to="thumbnails/", null=True, blank=True)
+    description = models.TextField(blank=True)
+    is_archived = models.BooleanField(default=False)
+    clean_titles = models.BooleanField(default=True)
+    last_synced_at = models.DateTimeField(
+        null=True, blank=True, help_text="When its sub-folders (courses) were last listed."
+    )
+    # Set while an import/sync of the whole bundle runs (one course after another).
+    run_heartbeat_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["is_archived", "-created_at"]
+
+    def __str__(self) -> str:
+        return self.title
+
+
 class Course(models.Model):
     title = models.CharField(max_length=255)
     title_is_custom = models.BooleanField(
@@ -45,6 +71,12 @@ class Course(models.Model):
         blank=True,
         help_text="When the Drive folder was found unreadable (deleted, or no longer shared "
         "with the connected account). Cleared once it reads again. See courses/access.py.",
+    )
+    bundle = models.ForeignKey(
+        Bundle, null=True, blank=True, on_delete=models.SET_NULL, related_name="courses"
+    )
+    bundle_order = models.PositiveIntegerField(
+        default=0, help_text="Position in the bundle (natural order of the folder names)."
     )
 
     class Meta:

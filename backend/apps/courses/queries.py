@@ -72,11 +72,13 @@ def lessons_queryset() -> QuerySet[Lesson]:
 
 
 def course_list_queryset() -> QuerySet[Course]:
-    return with_progress(Course.objects.all()).prefetch_related(latest_job_prefetch(), "tags")
+    return with_progress(Course.objects.select_related("bundle")).prefetch_related(
+        latest_job_prefetch(), "tags"
+    )
 
 
 def course_detail_queryset() -> QuerySet[Course]:
-    return with_progress(Course.objects.all()).prefetch_related(
+    return with_progress(Course.objects.select_related("bundle")).prefetch_related(
         latest_job_prefetch(),
         "tags",
         Prefetch(
@@ -92,3 +94,13 @@ def lesson_detail_queryset() -> QuerySet[Lesson]:
     return Lesson.objects.select_related("module__course", "progress").prefetch_related(
         "attachments", "module__attachments"
     )
+
+
+def bundle_courses(bundle_ids: list[int]) -> dict[int, list[Course]]:
+    """Courses of these bundles, annotated like course_list_queryset(), in bundle order."""
+    grouped: dict[int, list[Course]] = {bundle_id: [] for bundle_id in bundle_ids}
+    for course in (
+        course_list_queryset().filter(bundle_id__in=bundle_ids).order_by("bundle_order", "id")
+    ):
+        grouped[course.bundle_id].append(course)
+    return grouped

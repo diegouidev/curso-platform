@@ -23,9 +23,10 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from apps.accounts.authentication import RefreshCookieAuthentication
 from apps.drive.client import drive_client, open_media
 
-from . import access, backup, cards, jobs, organize, planning, reminders, video
+from . import access, backup, bundles, cards, jobs, organize, planning, reminders, video
 from . import progress as study
 from .models import (
+    Bundle,
     Course,
     ImportJob,
     Lesson,
@@ -37,6 +38,7 @@ from .models import (
 )
 from .naming import make_title
 from .queries import (
+    bundle_courses,
     course_detail_queryset,
     course_list_queryset,
     lesson_detail_queryset,
@@ -50,6 +52,10 @@ from .serializers import (
     AccessCheckSerializer,
     BackupSerializer,
     BackupUploadSerializer,
+    BundleDetailSerializer,
+    BundleImportResponseSerializer,
+    BundleSerializer,
+    BundleUpdateSerializer,
     ContinueSerializer,
     CourseDetailSerializer,
     CourseImportResponseSerializer,
@@ -453,15 +459,7 @@ class CourseThumbnailView(APIView):
     )
     def put(self, request: Request, pk: int) -> Response:
         course = get_object_or_404(Course, pk=pk)
-        payload = ThumbnailUploadSerializer(data=request.data)
-        payload.is_valid(raise_exception=True)
-        image = payload.validated_data["file"]
-        previous = course.thumbnail.name if course.thumbnail else None
-        extension = THUMBNAIL_FORMATS[image.image.format]
-        # A new name per upload, so the long browser cache never shows a stale cover.
-        course.thumbnail.save(f"course-{course.pk}-{uuid4().hex[:12]}.{extension}", image)
-        if previous:
-            course.thumbnail.storage.delete(previous)
+        _save_cover(course, request, prefix="course")
         return _course_detail(pk)
 
     # Explicit 200: DELETE defaults to 204 in the schema, but this returns the course.
@@ -471,6 +469,18 @@ class CourseThumbnailView(APIView):
         if course.thumbnail:
             course.thumbnail.delete(save=True)
         return _course_detail(pk)
+
+
+def _save_cover(instance: Course | Bundle, request: Request, *, prefix: str) -> None:
+    payload = ThumbnailUploadSerializer(data=request.data)
+    payload.is_valid(raise_exception=True)
+    image = payload.validated_data["file"]
+    previous = instance.thumbnail.name if instance.thumbnail else None
+    extension = THUMBNAIL_FORMATS[image.image.format]
+    # A new name per upload, so the long browser cache never shows a stale cover.
+    instance.thumbnail.save(f"{prefix}-{instance.pk}-{uuid4().hex[:12]}.{extension}", image)
+    if previous:
+        instance.thumbnail.storage.delete(previous)
 
 
 class ExportView(APIView):
@@ -729,3 +739,147 @@ class ReminderTestView(APIView):
         subject, text = reminders.reminder_message()
         result = reminders.send(f"{subject} (teste)", text)
         return Response(ReminderTestSerializer(result.__dict__).data)
+
+
+# --- Bundles ("pacotes") -------------------------------------------------------------------------
+
+
+def _bundle_detail(bundle: Bundle) -> dict:
+    bundle.refresh_from_db()
+    context = {"courses_by_bundle": bundle_courses([bundle.pk])}
+    context["plans"] = planning.plans_for(context["courses_by_bundle"][bundle.pk])
+    return BundleDetailSerializer(bundle, context=context).data
+
+
+class BundleListView(APIView):
+    @extend_schema(responses=BundleSerializer(many=True), tags=["bundles"])
+    def get(self, request: Request) -> Response:
+        items = list(Bundle.objects.all())
+        context = {"courses_by_bundle": bundle_courses([bundle.pk for bundle in items])}
+        return Response(BundleSerializer(items, many=True, context=context).data)
+
+
+class BundleImportView(APIView):
+    """Imports a folder of courses: each sub-folder becomes a course of the bundle, created
+    right away; their imports then run one after another in the background."""
+
+    @extend_schema(
+        request=CourseImportSerializer,
+        responses={
+            202: BundleImportResponseSerializer,
+            400: OpenApiResponse(description="No sub-folders: not a bundle."),
+            409: OpenApiResponse(description="Folder already imported as a bundle."),
+        },
+        tags=["bundles"],
+    )
+    def post(self, request: Request) -> Response:
+        payload = CourseImportSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        clean = payload.validated_data["clean_titles"]
+
+        # One listing of the folder: fails fast on a bad link, no access or no sub-folders.
+        with drive_client() as (_, client):
+            listing = bundles.list_course_folders(client, payload.validated_data["folder"])
+        existing = Bundle.objects.filter(drive_folder_id=listing.root.id).first()
+        if existing:
+            return Response(
+                {
+                    "detail": "Esta pasta já foi importada como pacote.",
+                    "code": "bundle_exists",
+                    "bundle_id": existing.pk,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        if not listing.folders:
+            raise bundles.BundleWithoutCourses()
+
+        bundle = Bundle.objects.create(
+            drive_folder_id=listing.root.id,
+            drive_name_original=listing.root.name,
+            title=make_title(listing.root.name, is_file=False, clean=clean),
+            clean_titles=clean,
+        )
+        found = bundles.apply_listing(bundle, listing)
+        bundles.start_run(bundle, sync_existing=False)
+        duplicate = Course.objects.filter(drive_folder_id=listing.root.id).first()
+        data = {
+            "bundle": _bundle_detail(bundle),
+            "created": len(found.created),
+            "attached": len(found.attached),
+            "loose_videos": found.loose_videos,
+            "duplicate_course_id": duplicate.pk if duplicate else None,
+        }
+        # `bundle` is already serialized; the serializer only documents the shape.
+        return Response(data, status=status.HTTP_202_ACCEPTED)
+
+
+class BundleDetailView(APIView):
+    @extend_schema(responses=BundleDetailSerializer, tags=["bundles"])
+    def get(self, request: Request, pk: int) -> Response:
+        return Response(_bundle_detail(get_object_or_404(Bundle, pk=pk)))
+
+    @extend_schema(
+        request=BundleUpdateSerializer, responses=BundleDetailSerializer, tags=["bundles"]
+    )
+    def patch(self, request: Request, pk: int) -> Response:
+        bundle = get_object_or_404(Bundle, pk=pk)
+        payload = BundleUpdateSerializer(data=request.data, partial=True)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+        if "title" in data:
+            title = data["title"].strip()
+            if title:
+                bundle.title, bundle.title_is_custom = title, True
+            else:
+                bundle.title = make_title(
+                    bundle.drive_name_original or bundle.title,
+                    is_file=False,
+                    clean=bundle.clean_titles,
+                )
+                bundle.title_is_custom = False
+        if "description" in data:
+            bundle.description = data["description"]
+        bundle.save(update_fields=["title", "title_is_custom", "description"])
+        if "is_archived" in data:
+            bundles.set_archived(bundle, data["is_archived"])
+        return Response(_bundle_detail(bundle))
+
+
+class BundleSyncView(APIView):
+    """Lists the bundle folder again (new sub-folders become courses) and syncs every course,
+    one after another, in the background."""
+
+    @extend_schema(
+        request=None,
+        responses={202: BundleDetailSerializer, 409: OpenApiResponse(description="Running.")},
+        tags=["bundles"],
+    )
+    def post(self, request: Request, pk: int) -> Response:
+        bundle = get_object_or_404(Bundle, pk=pk)
+        if bundles.is_running(bundle):
+            raise bundles.BundleRunning()
+        with drive_client() as (_, client):
+            bundles.discover(bundle, client)
+        bundles.start_run(bundle, sync_existing=True)
+        return Response(_bundle_detail(bundle), status=status.HTTP_202_ACCEPTED)
+
+
+class BundleThumbnailView(APIView):
+    parser_classes = [MultiPartParser]
+
+    @extend_schema(
+        request={"multipart/form-data": ThumbnailUploadSerializer},
+        responses=BundleDetailSerializer,
+        tags=["bundles"],
+    )
+    def put(self, request: Request, pk: int) -> Response:
+        bundle = get_object_or_404(Bundle, pk=pk)
+        _save_cover(bundle, request, prefix="bundle")
+        return Response(_bundle_detail(bundle))
+
+    @extend_schema(request=None, responses={200: BundleDetailSerializer}, tags=["bundles"])
+    def delete(self, request: Request, pk: int) -> Response:
+        bundle = get_object_or_404(Bundle, pk=pk)
+        if bundle.thumbnail:
+            bundle.thumbnail.delete(save=True)
+        return Response(_bundle_detail(bundle))

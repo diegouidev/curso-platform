@@ -5,6 +5,8 @@ SYNC_EVERY hours, manual ones included, and failures wait for the next day as we
 broken folder isn't retried every few minutes. Jobs run one at a time, inline in the
 scheduler process; while one runs, later scheduler ticks skip the whole sync.
 New lessons then show up as "new" until opened (see Course.new_lessons_seen_at).
+Bundles are listed first, once a day too: a new sub-folder becomes a course, which the same
+loop then imports.
 Courses that lose access to their folder in a run are flagged (courses/access.py), and an
 alert goes out on the reminder channels, if any, once per course.
 """
@@ -15,10 +17,12 @@ from datetime import datetime, timedelta
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
+from apps.core.exceptions import AppError
+from apps.drive.client import drive_client
 from apps.drive.models import GoogleCredential
 
-from . import access, jobs, reminders
-from .models import Course, ImportJob, StudyPreferences
+from . import access, bundles, jobs, reminders
+from .models import Bundle, Course, ImportJob, StudyPreferences
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +38,24 @@ def _any_job_running() -> bool:
     for job in active:
         job.fail_if_stale()
     return any(job.is_active for job in active)
+
+
+def discover_bundle_courses(now: datetime) -> int:
+    """Lists the sub-folders of every active bundle not listed in the last day; returns how
+    many courses that created. A bundle whose folder fails is skipped (logged)."""
+    due = Bundle.objects.filter(is_archived=False).exclude(last_synced_at__gte=now - SYNC_EVERY)
+    created = 0
+    for bundle in due:
+        if bundles.is_running(bundle):
+            continue
+        try:
+            with drive_client() as (_, client):
+                created += len(bundles.discover(bundle, client).created)
+        except AppError as exc:
+            logger.info("Auto sync: bundle %s not listed: %s", bundle.pk, exc.code)
+            if exc.code in STOP_CODES:
+                break
+    return created
 
 
 def courses_due(now: datetime) -> list[Course]:
@@ -58,6 +80,7 @@ def run_auto_sync(now: datetime | None = None) -> str:
     already_lost = set(
         Course.objects.filter(folder_access_lost_at__isnull=False).values_list("pk", flat=True)
     )
+    new_courses = discover_bundle_courses(now)
     synced, failed = [], []
     for course in courses_due(now):
         try:
@@ -76,6 +99,8 @@ def run_auto_sync(now: datetime | None = None) -> str:
     if not synced and not failed:
         return "nenhum curso para sincronizar"
     parts = []
+    if new_courses:
+        parts.append(f"{new_courses} curso(s) novo(s) em pacotes")
     if synced:
         parts.append(f"{len(synced)} sincronizado(s)")
     if failed:
