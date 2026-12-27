@@ -33,13 +33,13 @@ def test_only_the_drive_client_talks_to_the_google_api():
     offenders = [
         str(p.relative_to(APPS))
         for p in python_sources()
-        if p != CLIENT and "googleapiclient" in p.read_text()
+        if p != CLIENT and "googleapiclient" in p.read_text(encoding="utf-8")
     ]
     assert offenders == []
 
 
 def test_drive_client_has_no_write_or_download_calls():
-    source = CLIENT.read_text()
+    source = CLIENT.read_text(encoding="utf-8")
 
     assert FORBIDDEN_METHODS.findall(source) == []
     assert FORBIDDEN_RESOURCES.findall(source) == []
@@ -47,7 +47,7 @@ def test_drive_client_has_no_write_or_download_calls():
 
 
 def test_the_only_read_of_contents_is_the_video_range_streamed_to_the_player():
-    source = CLIENT.read_text()
+    source = CLIENT.read_text(encoding="utf-8")
 
     # One `alt=media` request, sent with GET only.
     assert source.count('"alt": "media"') == 1
@@ -58,7 +58,7 @@ def test_the_only_read_of_contents_is_the_video_range_streamed_to_the_player():
     offenders = [
         str(p.relative_to(APPS))
         for p in python_sources()
-        if p != CLIENT and CONTENT_READ.search(p.read_text())
+        if p != CLIENT and CONTENT_READ.search(p.read_text(encoding="utf-8"))
     ]
     assert offenders == []
 
@@ -66,5 +66,5 @@ def test_the_only_read_of_contents_is_the_video_range_streamed_to_the_player():
 def test_scope_strings_never_widen():
     """No other Google scope may appear anywhere in the app code."""
     scope = re.compile(r"https://www\.googleapis\.com/auth/[\w.]+")
-    found = {m for p in python_sources() for m in scope.findall(p.read_text())}
+    found = {m for p in python_sources() for m in scope.findall(p.read_text(encoding="utf-8"))}
     assert found == {"https://www.googleapis.com/auth/drive.readonly"}
