@@ -136,6 +136,16 @@
   --meter-track: #1c3a63;
 }
 
+/* Toasts (sonner, richColors), light theme: the library's text colors fall short of 4.5:1 on
+   their pale backgrounds (info ~4.4, success ~4.2, warning ~3). Darker steps of the same hues
+   reach ~5.5-5.8. "html" outranks the library's own rule, injected after this file. */
+html [data-sonner-toaster][data-sonner-theme="light"] {
+  --success-text: hsl(140, 100%, 22%);
+  --info-text: hsl(210, 92%, 38%);
+  --warning-text: hsl(31, 92%, 30%);
+  --error-text: hsl(360, 100%, 40%);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
