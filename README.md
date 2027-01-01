@@ -29,8 +29,9 @@ tempo de estudo e anotações.
   da duração (o Drive não informa quanto do vídeo foi assistido).
 - **Anotações** em Markdown por aula, salvas sozinhas.
 - **Busca** (`Ctrl+K`) em cursos, aulas e no texto das anotações, sem se importar com acentos.
-- **Dashboard** com o que continuar, aulas concluídas na semana, sequência de dias e tempo de
-  estudo.
+- **Dashboard** com o que continuar, aulas concluídas na semana, ofensiva e tempo de estudo.
+- **Ofensiva** no topo de todas as telas: dias seguidos de estudo, a semana marcada, o recorde e
+  quanto falta para a próxima marca.
 - **Organizar**: renomear, reordenar arrastando e ocultar módulos e aulas; capa e descrição do
   curso; arquivar.
 - **Backup**: exportar progresso e anotações (JSON) ou só as anotações (Markdown) e importar

@@ -226,7 +226,7 @@ Retentativas dos metadados:
   heartbeat a 60 s.
 - **StudySession:** cada heartbeat estende a última sessão da aula se ela terminou há
   menos de 2 min; senão abre outra. `seconds` guarda só o tempo visível. É a base das
-  estatísticas (sequência de dias, tempo por semana).
+  estatísticas (ofensiva, tempo por semana).
 - **Conclusão:** `POST`/`DELETE /api/lessons/{id}/complete`, idempotentes (concluir duas
   vezes mantém o primeiro `completed_at`). O frontend atualiza de forma otimista e
   oferece "Desfazer" no toast. Depois de concluir, a ação principal passa a ser "Próxima".
@@ -267,12 +267,21 @@ Retentativas dos metadados:
   deslocamento do termo, que o frontend destaca com `<mark>`. Para uma biblioteca
   pessoal (milhares de linhas), varrer tudo por requisição é rápido o bastante.
 - **Estatísticas (`GET /api/stats`):** calculadas por **dia local** (`TIME_ZONE`). Um dia
-  conta para a sequência com pelo menos 1 minuto em páginas de aula ou uma conclusão.
-  A sequência atual sobrevive até o fim do dia seguinte ao último dia estudado (não zera
-  de manhã antes de estudar). A semana começa na segunda-feira. O tempo total vem de
+  conta para a ofensiva (dias seguidos de estudo) com pelo menos 1 minuto em páginas de aula
+  ou uma conclusão; `recent_days[].studied` diz quais dos últimos 7 contam, para o frontend não
+  repetir a regra. A ofensiva atual sobrevive até o fim do dia seguinte ao último dia estudado
+  (não zera de manhã antes de estudar). A semana começa na segunda-feira. O tempo total vem de
   `LessonProgress.time_on_page_seconds`; o tempo por dia, das `StudySession`.
+- **Ofensiva no cabeçalho:** botão com a chama e o número de dias, em todas as telas; a chama
+  só acende quando hoje já conta. Abre um card com a mensagem do dia (começou, marca atingida,
+  recorde, em risco ou para começar), quanto falta para a próxima marca (3, 7, 14, 30, 60,
+  100, 150, 200, 365, 500, 1000 dias, depois a cada 100), a semana atual de segunda a domingo,
+  o recorde e o link "Ver minha jornada" para o calendário do ano no dashboard (`/#jornada`;
+  o calendário rola até si mesmo porque carrega depois da página). Os dados são os de
+  `/api/stats`: concluir uma aula já invalida a consulta, e os heartbeats também, mas só
+  enquanto hoje ainda não conta.
 - **Dashboard:** card "Continuar assistindo" em destaque, depois a linha de 3 indicadores
-  (concluídas na semana, sequência, tempo de estudo com barras dos últimos 7 dias, hoje
+  (concluídas na semana, ofensiva, tempo de estudo com barras dos últimos 7 dias, hoje
   destacado, tooltip no hover e lista equivalente para leitores de tela) e a grade de
   cursos. Se as estatísticas falharem, elas somem e o resto da página continua.
 - **Layout:** grids de uma coluna usam `grid-cols-1` (`minmax(0, 1fr)`). Uma trilha
@@ -383,7 +392,7 @@ Retentativas dos metadados:
   "nova"; abrir a aula ou "Marcar como vistas" tira a marca.
 - **Scheduler** (`manage.py scheduled_tasks --loop 600`, serviço próprio no Compose, mesma
   imagem e volume, `init: true` para responder ao SIGTERM): (1) lembrete, uma vez por dia
-  depois do horário, só se o dia ainda não conta como estudado (mesma regra da sequência), por
+  depois do horário, só se o dia ainda não conta como estudado (mesma regra da ofensiva), por
   Telegram e/ou SMTP configurados por variável de ambiente; (2) sincronização automática: cada
   curso ativo sem nenhum job nas últimas 23 h (manual ou automático, com sucesso ou erro, para
   não insistir numa pasta quebrada), um de cada vez e dentro do próprio processo. Se já houver
