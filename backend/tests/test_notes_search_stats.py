@@ -210,7 +210,12 @@ def test_stats_empty(auth_client, frozen_today):
     assert data["study_seconds_total"] == 0
     assert data["week_start"] == "2026-10-12"
     assert len(data["recent_days"]) == 7
-    assert data["recent_days"][-1] == {"date": "2026-10-14", "study_seconds": 0, "completed": 0}
+    assert data["recent_days"][-1] == {
+        "date": "2026-10-14",
+        "study_seconds": 0,
+        "completed": 0,
+        "studied": False,
+    }
 
 
 def test_stats_week_streak_and_totals(auth_client, course, frozen_today):
@@ -232,7 +237,15 @@ def test_stats_week_streak_and_totals(auth_client, course, frozen_today):
     assert data["studied_today"] is False
     assert data["streak_days"] == 3  # Sun, Mon, Tue; still alive today
     assert data["longest_streak_days"] == 3
-    assert data["recent_days"][-2] == {"date": "2026-10-13", "study_seconds": 1200, "completed": 1}
+    assert data["recent_days"][-2] == {
+        "date": "2026-10-13",
+        "study_seconds": 1200,
+        "completed": 1,
+        "studied": True,
+    }
+    # Thu..Wed: Sunday, Monday (only 30 s, but a completion) and Tuesday count.
+    studied = [day["studied"] for day in data["recent_days"]]
+    assert studied == [False, False, False, True, True, True, False]
 
 
 def test_short_visit_does_not_count_as_a_study_day(auth_client, course, frozen_today):

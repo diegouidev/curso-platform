@@ -84,7 +84,7 @@ def reminder_message() -> tuple[str, str]:
     if stats["streak_days"] > 0:
         days = stats["streak_days"]
         lines.append(
-            f"Sua sequência de {days} {'dia' if days == 1 else 'dias'} termina hoje se você "
+            f"Sua ofensiva de {days} {'dia' if days == 1 else 'dias'} termina hoje se você "
             "não estudar."
         )
     else:

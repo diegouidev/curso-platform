@@ -706,6 +706,10 @@ class StudyDaySerializer(serializers.Serializer):
     completed = serializers.IntegerField()
 
 
+class RecentDaySerializer(StudyDaySerializer):
+    studied = serializers.BooleanField(help_text="Counts towards the streak.")
+
+
 class StudyStatsSerializer(serializers.Serializer):
     today = serializers.DateField()
     week_start = serializers.DateField(help_text="Monday of the current week.")
@@ -721,7 +725,7 @@ class StudyStatsSerializer(serializers.Serializer):
     )
     longest_streak_days = serializers.IntegerField()
     studied_today = serializers.BooleanField()
-    recent_days = StudyDaySerializer(many=True, help_text="Last 7 days, oldest first.")
+    recent_days = RecentDaySerializer(many=True, help_text="Last 7 days, oldest first.")
 
 
 class StudyCalendarSerializer(serializers.Serializer):

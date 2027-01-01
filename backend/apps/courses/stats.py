@@ -96,6 +96,7 @@ def study_stats() -> dict:
                 "date": day,
                 "study_seconds": seconds_by_day.get(day, 0),
                 "completed": completed_by_day.get(day, 0),
+                "studied": day in active,
             }
             for day in recent
         ],
