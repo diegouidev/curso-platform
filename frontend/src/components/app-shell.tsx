@@ -29,6 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ReconnectBanner } from "@/features/google/reconnect-banner";
 import { useReview } from "@/features/review/api";
 import { SearchButton, SearchProvider } from "@/features/search/search-dialog";
+import { StreakButton } from "@/features/stats/streak-button";
 import { loginUrl } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
@@ -116,6 +117,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-1">
               {auth.status === "authenticated" && <SearchButton />}
               <ThemeToggle />
+              {auth.status === "authenticated" && <StreakButton />}
               {auth.status === "authenticated" ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>

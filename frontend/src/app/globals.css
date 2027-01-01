@@ -146,6 +146,17 @@ html [data-sonner-toaster][data-sonner-theme="light"] {
   --error-text: hsl(360, 100%, 40%);
 }
 
+/* The streak flame, while today already counts (only with motion allowed). */
+@keyframes flame-flicker {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.04, 0.97) rotate(-2deg);
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

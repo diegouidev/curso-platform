@@ -68,7 +68,7 @@ export function StatsRow() {
         </StatTile>
         <StatTile
           icon={Flame}
-          label="Sequência"
+          label="Ofensiva"
           value={plural(data.streak_days, "dia", "dias")}
           detail={streakDetail(data)}
         />

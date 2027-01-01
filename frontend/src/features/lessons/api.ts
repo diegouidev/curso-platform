@@ -132,6 +132,11 @@ export async function sendHeartbeat(
     }),
   );
   patchLessonProgress(queryClient, id, progress);
+  // Time on a lesson page can make today count for the streak (header button).
+  const stats = queryClient.getQueryData<{ studied_today: boolean }>(statsKeys.all);
+  if (stats && !stats.studied_today) {
+    void queryClient.invalidateQueries({ queryKey: statsKeys.all, exact: true });
+  }
   return progress;
 }
 

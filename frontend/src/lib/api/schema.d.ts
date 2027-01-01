@@ -1308,6 +1308,14 @@ export interface components {
             title: string;
             seconds: number;
         };
+        RecentDay: {
+            /** Format: date */
+            date: string;
+            study_seconds: number;
+            completed: number;
+            /** @description Counts towards the streak. */
+            studied: boolean;
+        };
         Ref: {
             id: number;
             title: string;
@@ -1490,7 +1498,7 @@ export interface components {
             longest_streak_days: number;
             studied_today: boolean;
             /** @description Last 7 days, oldest first. */
-            recent_days: components["schemas"]["StudyDay"][];
+            recent_days: components["schemas"]["RecentDay"][];
         };
         ThumbnailUploadRequest: {
             /**

@@ -2721,6 +2721,24 @@ components:
       - id
       - seconds
       - title
+    RecentDay:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        study_seconds:
+          type: integer
+        completed:
+          type: integer
+        studied:
+          type: boolean
+          description: Counts towards the streak.
+      required:
+      - completed
+      - date
+      - studied
+      - study_seconds
     Ref:
       type: object
       properties:
@@ -3138,7 +3156,7 @@ components:
         recent_days:
           type: array
           items:
-            $ref: '#/components/schemas/StudyDay'
+            $ref: '#/components/schemas/RecentDay'
           description: Last 7 days, oldest first.
       required:
       - completed_this_week

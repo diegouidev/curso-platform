@@ -47,6 +47,7 @@ export function StudyCalendarSection() {
 
 function CalendarView({ calendar }: { calendar: StudyCalendar }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const [hovered, setHovered] = useState<{ date: string; x: number; y: number } | null>(null);
   const byDate = useMemo(
     () => new Map(calendar.days.map((day) => [day.date, day])),
@@ -68,6 +69,12 @@ function CalendarView({ calendar }: { calendar: StudyCalendar }) {
     return result;
   }, [calendar.start, calendar.end]);
 
+  // "/#jornada" (the streak card's link): the calendar loads after the page, too late for
+  // the router's own scroll to the anchor.
+  useEffect(() => {
+    if (window.location.hash === "#jornada") sectionRef.current?.scrollIntoView();
+  }, []);
+
   // On narrow screens the grid scrolls sideways: start at the most recent weeks.
   useEffect(() => {
     const element = scrollRef.current;
@@ -79,8 +86,10 @@ function CalendarView({ calendar }: { calendar: StudyCalendar }) {
 
   return (
     <section
+      ref={sectionRef}
+      id="jornada"
       aria-labelledby="calendario-titulo"
-      className="grid grid-cols-1 gap-3 rounded-xl border p-4 sm:p-5"
+      className="grid scroll-mt-20 grid-cols-1 gap-3 rounded-xl border p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="calendario-titulo" className="flex items-center gap-2 font-medium">

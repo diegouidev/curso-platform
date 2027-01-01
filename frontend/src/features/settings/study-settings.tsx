@@ -174,7 +174,7 @@ export function ReminderCard() {
         </CardTitle>
         <CardDescription>
           Se até o horário escolhido você ainda não tiver estudado, chega uma mensagem com a sua
-          sequência, a meta do dia e a aula para continuar.
+          ofensiva, a meta do dia e a aula para continuar.
         </CardDescription>
       </CardHeader>
       <CardContent>
