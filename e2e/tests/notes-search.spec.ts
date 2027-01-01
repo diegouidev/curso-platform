@@ -50,10 +50,23 @@ test("busca encontra aulas e cursos, e avisa quando não há nada", async ({ pag
 test("estatísticas do dashboard refletem o estudo", async ({ page, seed }) => {
   const s = await seed();
   await openLesson(page, s, "01 - Introdução");
+  await expect(page.getByRole("button", { name: "Ofensiva: 0 dias" })).toBeVisible();
   await page.getByRole("button", { name: "Marcar como concluída" }).click();
   await expect(page.getByRole("button", { name: "Concluída", exact: true })).toBeVisible();
 
-  await page.goto("/");
+  // The header's streak lights up right away, and its card shows the week and the next mark.
+  await page.getByRole("button", { name: "Ofensiva: 1 dia" }).click();
+  const card = page.getByRole("dialog", { name: "Ofensiva" });
+  await expect(card.getByText("Ofensiva começou!")).toBeVisible();
+  await expect(card.getByText("Faltam 2 dias para a marca de 3 dias. Volte amanhã!")).toBeVisible();
+  await expect(card.getByText("Recorde: 1 dia")).toBeVisible();
+  await expect(card.getByRole("listitem")).toHaveCount(7);
+  await expect(card.getByRole("listitem").filter({ hasText: "(hoje): com estudo" })).toHaveCount(1);
+  await card.getByRole("link", { name: "Ver minha jornada" }).click();
+  await expect(card).toBeHidden();
+  await expect(page).toHaveURL(/\/#jornada$/);
+  await expect(page.getByRole("heading", { name: "Seu ano de estudo" })).toBeInViewport();
+
   const stats = page.getByRole("region", { name: "Estatísticas de estudo" });
   await expect(stats.getByText("Esta semana")).toBeVisible();
   await expect(stats.getByText("1 aula", { exact: true })).toBeVisible();

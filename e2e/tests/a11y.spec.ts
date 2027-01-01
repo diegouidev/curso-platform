@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 
-import { expect, lessonUrl, test } from "./fixtures";
+import { expect, lessonUrl, openLesson, test } from "./fixtures";
 
 /** WCAG 2.1 A/AA checks. The Drive iframe is third-party content and is left out. */
 async function expectNoViolations(page: Page, label: string) {
@@ -52,6 +52,20 @@ for (const scheme of ["light", "dark"] as const) {
       await page.getByRole("combobox").fill("aula");
       await expect(page.getByRole("option").first()).toBeVisible();
       await expectNoViolations(page, "busca");
+    });
+
+    test("card da ofensiva", async ({ page, seed }) => {
+      const s = await seed();
+      await openLesson(page, s, "01 - Introdução");
+      await page.getByRole("button", { name: "Marcar como concluída" }).click();
+      await page.getByRole("button", { name: "Ofensiva: 1 dia" }).click();
+      const card = page.getByRole("dialog", { name: "Ofensiva" });
+      await expect(card.getByText("Ofensiva começou!")).toBeVisible();
+      // Scan after the opening fade, or the half-transparent text reads as low contrast.
+      await card.evaluate((element) =>
+        Promise.all(element.getAnimations().map((animation) => animation.finished)),
+      );
+      await expectNoViolations(page, "ofensiva");
     });
   });
 }
